@@ -148,6 +148,7 @@ pub fn legacy_context<Args: Serialize, Options: Serialize>(
     })?;
     Ok(CommandContext {
         agent: ctx.agent,
+        mcp: None,
         args,
         display_name: ctx.display_name,
         env: serde_json::json!({}),
@@ -192,6 +193,10 @@ where
             exit_code,
             cta,
         },
+        CommandResult::InputRequired { .. } => TypedResult::error(
+            "UNSUPPORTED_INPUT",
+            "Typed DevSQL commands do not request additional input",
+        ),
         CommandResult::Stream(_) | CommandResult::RecordStream(_) => TypedResult::error(
             "UNSUPPORTED_STREAM",
             "Typed DevSQL commands do not return streaming results",
