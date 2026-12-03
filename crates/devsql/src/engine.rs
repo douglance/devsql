@@ -380,15 +380,7 @@ impl UnifiedEngine {
                     };
 
                     let msg_type = entry.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                    let msg_content = entry
-                        .get("content")
-                        .and_then(|v| v.as_str())
-                        .or_else(|| entry.get("message").and_then(|v| v.as_str()))
-                        .unwrap_or("");
-                    let tool_name = entry
-                        .get("tool_name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
+                    let (msg_content, tool_name) = transcript_message_fields(&entry);
                     let timestamp = entry.get("timestamp").and_then(|v| v.as_str());
 
                     let usage: HashMap<&str, &Value> =
@@ -1647,6 +1639,39 @@ fn set_private_cache_sidecar_permissions(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Project native Claude messages into the text and tool columns used by SQL.
+fn transcript_message_fields(entry: &Value) -> (String, &str) {
+    let mut tool_name = entry["tool_name"].as_str().unwrap_or_default();
+    let message = &entry["message"];
+    let mut text = Vec::new();
+    if let Some(blocks) = message["content"].as_array() {
+        for block in blocks {
+            match block["type"].as_str() {
+                Some("text") => text.extend(block["text"].as_str()),
+                Some("tool_result") => match &block["content"] {
+                    Value::Array(parts) => text.extend(
+                        parts
+                            .iter()
+                            .filter(|part| part["type"] == "text")
+                            .filter_map(|part| part["text"].as_str()),
+                    ),
+                    content => text.extend(content.as_str()),
+                },
+                Some("tool_use") if tool_name.is_empty() => {
+                    tool_name = block["name"].as_str().unwrap_or_default();
+                }
+                _ => {}
+            }
+        }
+    }
+    let content = entry["content"]
+        .as_str()
+        .or_else(|| message.as_str())
+        .or_else(|| message["content"].as_str())
+        .map_or_else(|| text.join("\n"), str::to_owned);
+    (content, tool_name)
+}
+
 /// Normalize dates from various formats to YYYY-MM-DD
 /// The command-events view over shell history, Claude Bash calls, and Codex
 /// commands. With `per_source`, each source contributes only its newest rows.
@@ -1988,6 +2013,45 @@ pub fn detect_tables(query: &str) -> TableRequirements {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn transcripts_query_native_claude_message_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projects/demo");
+        let legacy = dir.path().join("transcripts");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(
+            project.join("modern.jsonl"),
+            [
+                r#"{"type":"user","message":{"content":"native prompt"}}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"private scratchpad"},{"type":"text","text":"native answer"},{"type":"tool_use","name":"Read"},{"type":"tool_use","name":"Write"}]}}"#,
+                r#"{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"tool output"}]}]}}"#,
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            legacy.join("ses_old.jsonl"),
+            r#"{"type":"assistant","content":"legacy answer","tool_name":"Bash"}"#,
+        )
+        .unwrap();
+
+        let mut engine = UnifiedEngine::new(dir.path().into(), dir.path().into()).unwrap();
+        engine.load_claude_tables(&["transcripts"]).unwrap();
+        let rows = engine
+            .query("SELECT session_id, content, tool_name FROM transcripts ORDER BY content")
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(rows).unwrap(),
+            serde_json::json!([
+                {"session_id":"old","content":"legacy answer","tool_name":"Bash"},
+                {"session_id":"modern","content":"native answer","tool_name":"Read"},
+                {"session_id":"modern","content":"native prompt","tool_name":""},
+                {"session_id":"modern","content":"tool output","tool_name":""},
+            ])
+        );
+    }
 
     #[test]
     fn date_accepts_null_and_numeric_timestamps() {
