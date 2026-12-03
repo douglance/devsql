@@ -404,3 +404,73 @@ fn queries_do_not_load_or_modify_owned_worklog_tables() {
         assert_eq!(std::fs::read(&path).expect("after"), before);
     }
 }
+
+#[test]
+fn session_search_finds_older_archived_evidence_and_follows_the_record() {
+    let codex = TempDir::new().unwrap();
+    let archive = codex.path().join("archived_sessions");
+    std::fs::create_dir(&archive).unwrap();
+    let older = concat!(
+        "{\"type\":\"session_meta\",\"payload\":{\"id\":\"old-choice\",\"cwd\":\"/old\"}}\n",
+        "{\"type\":\"response_item\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":",
+        "{\"type\":\"message\",\"role\":\"user\",\"content\":",
+        "\"Use zirconoverride for the old decision. api_key=archive-secret-value\"}}\n"
+    );
+    let archive_file = archive.join("rollout-old-choice.jsonl.zst");
+    std::fs::write(
+        &archive_file,
+        zstd::encode_all(older.as_bytes(), 0).unwrap(),
+    )
+    .unwrap();
+    let recent = codex.path().join("sessions/rollout-recent.jsonl");
+    write(
+        &recent,
+        &format!(
+            "{}{}",
+            "{\"type\":\"session_meta\",\"payload\":{\"id\":\"recent\",\"cwd\":\"/new\"}}\n",
+            concat!(
+                "{\"type\":\"response_item\",\"timestamp\":\"2026-02-01T00:00:00Z\",\"payload\":",
+                "{\"type\":\"message\",\"role\":\"assistant\",\"content\":\"background\"}}\n"
+            )
+            .repeat(50_000)
+        ),
+    );
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_devsql"))
+            .env("CODEX_HOME", codex.path())
+            .args(args)
+            .arg("--json")
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        serde_json::from_slice::<Value>(&output).unwrap()
+    };
+    let result = run(&["session-search", "zirconoverride"]);
+    let hit = &result["matches"][0];
+    assert_eq!(hit["thread_id"], "old-choice");
+    assert_eq!(hit["record_index"], 1);
+    assert_eq!(hit["cwd"], "/old");
+    assert!(hit["excerpt"].as_str().unwrap().contains("<redacted>"));
+    assert!(!result.to_string().contains("archive-secret-value"));
+    let native = run(&[
+        "session",
+        "old-choice",
+        "--source",
+        "codex",
+        "--cursor",
+        "1",
+        "--limit",
+        "1",
+    ]);
+    assert_eq!(native["messages"][0]["record_index"], 1);
+    assert!(native["messages"][0]["content"]["content"]
+        .as_str()
+        .unwrap()
+        .contains("zirconoverride"));
+    assert_eq!(
+        run(&["session-search", "zirconoverride", "--cwd", "/new"])["matches"],
+        serde_json::json!([])
+    );
+}

@@ -1735,7 +1735,7 @@ fn format_git_time(secs: i64) -> String {
         .unwrap_or_default()
 }
 
-fn default_codex_data_dir() -> PathBuf {
+pub(crate) fn default_codex_data_dir() -> PathBuf {
     std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|p| p.join(".codex")))

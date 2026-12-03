@@ -1,3 +1,6 @@
+mod search;
+pub(crate) use search::SearchOutput;
+
 use crate::Result;
 use ccql::datasources::codex_journal::{
     discover_codex_journals, read_first_journal_record, visit_journal_records, CodexJournalFile,

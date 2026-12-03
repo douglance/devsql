@@ -54,8 +54,21 @@ fn response_within(receiver: &Receiver<Value>, id: i64, timeout: Duration) -> Op
 
 #[test]
 fn exposes_code_mode_and_executes_a_devsql_query() {
+    let codex = TempDir::new().expect("fixture directory");
+    let sessions = codex.path().join("sessions");
+    std::fs::create_dir(&sessions).expect("session directory");
+    std::fs::write(
+        sessions.join("rollout-mcp-choice.jsonl"),
+        concat!(
+            "{\"type\":\"session_meta\",\"payload\":{\"id\":\"mcp-choice\"}}\n",
+            "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",",
+            "\"content\":\"Keep the quartzchoice setting\"}}\n",
+        ),
+    )
+    .expect("write session");
     let mut child = Command::new(env!("CARGO_BIN_EXE_devsql"))
         .arg("--mcp")
+        .env("CODEX_HOME", codex.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -143,7 +156,7 @@ fn exposes_code_mode_and_executes_a_devsql_query() {
             "method": "tools/call",
             "params": {
                 "name": "codemode_execute",
-                "arguments": {"code": "devsql.query({ query: 'SELECT 1 AS value' })"}
+                "arguments": {"code": "(async () => { const result = await devsql.query({ query: 'SELECT 1 AS value' }); const evidence = await devsql.session_search({ terms: 'quartzchoice' }); return { result, evidence }; })()"}
             }
         }),
     );
@@ -181,6 +194,8 @@ fn exposes_code_mode_and_executes_a_devsql_query() {
         executed.to_string().contains("value") && executed.to_string().contains('1'),
         "{executed}"
     );
+    let rendered = executed.to_string();
+    assert!(rendered.contains("mcp-choice"), "{executed}");
 
     send(
         &mut stdin,
