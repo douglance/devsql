@@ -95,6 +95,8 @@ Structured commands that return JSON, designed for use by AI agents and scripts:
 | Command | Description |
 |---------|-------------|
 | `devsql search <query>` | Find symbols by name across the codebase |
+| `devsql session-search <terms>` | Search full local Codex conversations and locate exact source records |
+| `devsql session <id> --source claude\|codex` | Read an exact native conversation, including structured tool content; `--cursor N`, `--limit 1..500`, or `--tail N` select pages |
 | `devsql context <file>` | File metadata and symbols for a given path |
 | `devsql history <file>` | Git commit history for a specific file |
 | `devsql diff <base> <head>` | Compare two Git refs with file and symbol-level stats |
@@ -374,6 +376,26 @@ devsql search "Error" --kind struct
 ```bash
 devsql diff main~5 HEAD
 ```
+
+### Find evidence in Codex history
+
+Run `devsql session-search "migration price" --limit 10` or discover
+`devsql.session_search` in Code Mode. It searches canonical user and assistant
+messages in active and archived journals. Space-separated terms match
+literally with OR semantics. Results are ranked by relevance, and `--cwd`
+can restrict the search to one exact working directory.
+
+Use the hit's `thread_id` and `record_index` with
+`devsql session <thread_id> --source codex --cursor <record_index> --limit 1`
+or query `codex_messages` by those two fields. Check the source record before
+using it as evidence. For chronological analysis, tool results, or counts,
+query the source tables directly.
+
+The first search builds a local full-text index from the existing Codex cache.
+Later searches index newly synced messages. Search excerpts use DevSQL's
+credential redaction. Results report the last successful sync time and the
+number of known ingest errors. `recall` and `gather` still use a recent-message
+window for Codex matches. Their Codex hits include the same record addresses.
 
 ### Recall prior work
 ```bash
