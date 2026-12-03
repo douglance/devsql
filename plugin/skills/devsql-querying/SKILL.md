@@ -25,6 +25,7 @@ Use the direct commands below only when Code Mode is unavailable or when writing
 - User wants to understand what changed between commits
 - User asks about imports, dependencies, or impact of a file
 - User wants to diagnose recent macOS application or subsystem behavior
+- User asks about an earlier Codex conversation or decision. Use `devsql.session_search` for full-history matches and query `codex_messages` by the returned `thread_id` and `record_index` to verify the evidence. Use SQL for aggregates, chronology, and tool outputs.
 - User asks what a Grok Bot said or decided (use `devsql grok search`, not `recall`/`gather`)
 
 ## Prerequisites

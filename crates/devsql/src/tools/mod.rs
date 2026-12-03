@@ -243,3 +243,4 @@ pub fn engine_from_paths(
 
 /// Exact session context retrieval.
 pub mod session;
+pub mod session_search;

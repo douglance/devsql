@@ -270,6 +270,7 @@ fn build_cli() -> Cli {
             query_command("query", "Execute a SQL query against developer-local data"),
         )
         .command("session", devsql::tools::session::build())
+        .command("session-search", devsql::tools::session_search::build())
         .command("schema", devsql::tools::schema::build())
         .command("diff", devsql::tools::diff::build())
         .command("search", devsql::tools::search::build())
@@ -292,7 +293,7 @@ async fn serve_code_mode(cli: &Cli) -> Result<(), String> {
         IncurConnector::new(cli.tool_catalog())
             .with_name("devsql")
             .with_instructions(
-                "Use devsql.query to inspect existing records across sources; use devsql.gather when prior work and repository context should be loaded together. Devsql observes history and does not manage tasks.",
+                "Use devsql.query to inspect existing records across sources; use devsql.session_search for full Codex history with exact record addresses; use devsql.gather when prior work and repository context should be loaded together. Devsql observes history and does not manage tasks.",
             ),
     );
     let service = LocalCodeModeService::spawn(move || {

@@ -33,7 +33,10 @@ fn relevant(source: &str, kind: &str) -> bool {
     if source == "claude" {
         matches!(kind, "user" | "assistant" | "summary")
     } else {
-        matches!(kind, "response_item" | "event_msg" | "compacted")
+        matches!(
+            kind,
+            "response_item" | "event_msg" | "compacted" | "message"
+        )
     }
 }
 fn read(root: &Path, source: &str, id: &str, cursor: usize, limit: usize) -> Result<Value, String> {
@@ -116,13 +119,13 @@ pub fn build() -> CommandDef {
                 .data_dir
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|| {
-                    dirs::home_dir()
-                        .unwrap()
-                        .join(if ctx.options.source == "claude" {
-                            ".claude"
-                        } else {
-                            ".codex"
-                        })
+                    if ctx.options.source == "claude" {
+                        dirs::home_dir()
+                            .map(|home| home.join(".claude"))
+                            .unwrap_or_else(|| ".claude".into())
+                    } else {
+                        crate::engine::default_codex_data_dir()
+                    }
                 });
             if ctx.options.tail.is_some() && ctx.options.cursor.is_some() {
                 return TypedResult::error(
