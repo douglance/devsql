@@ -223,7 +223,7 @@ fn gather_survives_one_failing_section() {
 }
 
 /// (c) A tight budget keeps the rendered bundle's real token count (as
-/// measured by incurs' own `--token-count` flag) at or under the budget.
+/// measured by multicast's own `--token-count` flag) at or under the budget.
 #[test]
 fn gather_enforces_token_budget() {
     let claude = create_claude_data_dir();

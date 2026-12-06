@@ -1,21 +1,21 @@
 //! DevSQL CLI - Unified SQL queries across developer-local data
 //!
-//! Built on the incurs framework, giving devsql all built-in CLI features:
+//! Built on the multicast framework, giving devsql all built-in CLI features:
 //! --help, --version, --llms, --llms-full, --mcp, --json, --format,
 //! --filter-output, --verbose, shell completions, and skills.
 
 use std::sync::Arc;
 
 use devsql::query_help::schema_request;
-use incurs::cli::Cli;
-use incurs::command::{CommandDef, Example, TypedContext, TypedResult};
-use incurs::output::{CtaBlock, CtaEntry};
-use incurs_codemode::{
-    CodeMode, CodeModeRunOptions, CodeModeService, ExecutionState, IncurConnector, MemoryStore,
+use multicast::cli::Cli;
+use multicast::command::{CommandDef, Example, TypedContext, TypedResult};
+use multicast::output::{CtaBlock, CtaEntry};
+use multicast_codemode::{
+    CodeMode, CodeModeRunOptions, CodeModeService, ExecutionState, MulticastConnector, MemoryStore,
     SearchOutput,
 };
-use incurs_codemode_local::{LocalCodeModeService, LocalExecutor};
-use incurs_extras::{CliExtras, ExtraFormat};
+use multicast_codemode_local::{LocalCodeModeService, LocalExecutor};
+use multicast_extras::{CliExtras, ExtraFormat};
 use serde_json::Value;
 
 #[derive(Clone)]
@@ -74,21 +74,21 @@ impl CodeModeService for DurableCodeModeService {
 // Schemas (derive macros replace manual FieldMeta construction)
 // ---------------------------------------------------------------------------
 
-#[derive(incurs::Args, serde::Deserialize)]
+#[derive(multicast::Args, serde::Deserialize)]
 #[allow(dead_code)]
 struct QueryArgs {
     /// SQL query to execute
     query: String,
 }
 
-#[derive(incurs::Options, serde::Deserialize)]
+#[derive(multicast::Options, serde::Deserialize)]
 #[allow(dead_code)]
 struct QueryOptions {
     /// Git repository path
-    #[incurs(alias = "r", default = ".")]
+    #[multicast(alias = "r", default = ".")]
     repo: String,
     /// Claude data directory (defaults to ~/.claude)
-    #[incurs(alias = "d")]
+    #[multicast(alias = "d")]
     data_dir: Option<String>,
     /// Relative macOS Unified Log window (defaults to 15m)
     log_last: Option<String>,
@@ -101,13 +101,13 @@ struct QueryOptions {
     /// Read a .logarchive instead of the live macOS log datastore
     log_archive: Option<String>,
     /// macOS Unified Log level: standard, info, or debug
-    #[incurs(default = "standard")]
+    #[multicast(default = "standard")]
     log_level: String,
     /// Maximum macOS Unified Log records to scan
-    #[incurs(default = 50000)]
+    #[multicast(default = 50000)]
     log_max_rows: usize,
     /// Maximum macOS Unified Log scan duration in seconds
-    #[incurs(default = 30)]
+    #[multicast(default = 30)]
     log_timeout: u64,
 }
 
@@ -290,7 +290,7 @@ fn code_mode_requested() -> bool {
 
 async fn serve_code_mode(cli: &Cli) -> Result<(), String> {
     let connector = Arc::new(
-        IncurConnector::new(cli.tool_catalog())
+        MulticastConnector::new(cli.tool_catalog())
             .with_name("devsql")
             .with_instructions(
                 "Use devsql.query to inspect existing records across sources; use devsql.session_search for full Codex history with exact record addresses; use devsql.gather when prior work and repository context should be loaded together. Devsql observes history and does not manage tasks.",
@@ -303,11 +303,11 @@ async fn serve_code_mode(cli: &Cli) -> Result<(), String> {
             vec![connector],
         )
     })?;
-    incurs_codemode_mcp::serve_stdio(Arc::new(DurableCodeModeService(service))).await
+    multicast_codemode_mcp::serve_stdio(Arc::new(DurableCodeModeService(service))).await
 }
 
 /// Accept `-f <format>` for `--format <format>`. Agents carry the short form
-/// over from other SQL CLIs; incurs defines only the long one. Tokens after
+/// over from other SQL CLIs; multicast defines only the long one. Tokens after
 /// `--` pass through untouched.
 fn normalized_argv(args: impl Iterator<Item = String>) -> Vec<String> {
     let mut out = Vec::new();

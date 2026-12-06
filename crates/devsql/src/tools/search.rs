@@ -1,7 +1,7 @@
 //! `devsql search` -- find symbols by name across the codebase.
 
-use incurs::command::{CommandContext, CommandDef, CommandHandler, Example, TypedContext};
-use incurs::output::CommandResult;
+use multicast::command::{CommandContext, CommandDef, CommandHandler, Example, TypedContext};
+use multicast::output::CommandResult;
 use serde_json::{json, Value};
 
 use super::{engine_from_options, legacy_context, read_only_mcp, typed_from_result};
@@ -10,27 +10,27 @@ use super::{engine_from_options, legacy_context, read_only_mcp, typed_from_resul
 // Schema
 // ---------------------------------------------------------------------------
 
-#[derive(incurs::Args, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Args, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct SearchArgs {
     /// Symbol name or pattern to search for
     query: String,
 }
 
-#[derive(incurs::Options, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Options, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct SearchOptions {
     /// Git repository path
-    #[incurs(alias = "r", default = ".")]
+    #[multicast(alias = "r", default = ".")]
     repo: String,
     /// Claude data directory (defaults to ~/.claude)
-    #[incurs(alias = "d")]
+    #[multicast(alias = "d")]
     data_dir: Option<String>,
     /// Filter by symbol kind (function, struct, enum, trait, impl, etc.)
-    #[incurs(alias = "k")]
+    #[multicast(alias = "k")]
     kind: Option<String>,
     /// Maximum number of results
-    #[incurs(alias = "n", default = 50)]
+    #[multicast(alias = "n", default = 50)]
     limit: i64,
 }
 

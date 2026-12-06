@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use incurs::command::{CommandContext, CommandDef, CommandHandler, Example, TypedContext};
-use incurs::output::CommandResult;
+use multicast::command::{CommandContext, CommandDef, CommandHandler, Example, TypedContext};
+use multicast::output::CommandResult;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params_from_iter, Connection};
 use serde_json::{json, Value};
@@ -20,7 +20,7 @@ use crate::UnifiedEngine;
 // Schema
 // ---------------------------------------------------------------------------
 
-#[derive(incurs::Args, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Args, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct GatherArgs {
     /// Space-separated terms to gather context for
@@ -29,18 +29,18 @@ struct GatherArgs {
     more: Option<Vec<String>>,
 }
 
-#[derive(incurs::Options, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Options, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct GatherOptions {
     /// Git repository path (scopes repo_state, code_search, symbols, excerpts)
-    #[incurs(alias = "r", default = ".")]
+    #[multicast(alias = "r", default = ".")]
     repo: String,
     /// Claude data directory (defaults to ~/.claude)
-    #[incurs(alias = "d")]
+    #[multicast(alias = "d")]
     data_dir: Option<String>,
     /// Token budget for the bundle; the lowest-ranked row of the largest
     /// section is dropped (never mid-row) until the bundle fits
-    #[incurs(default = 8000)]
+    #[multicast(default = 8000)]
     budget: i64,
 }
 
@@ -236,7 +236,7 @@ static BPE: std::sync::OnceLock<Option<tiktoken_rs::CoreBPE>> = std::sync::OnceL
 const CLI_CTA_TOKEN_RESERVE: usize = 32;
 
 /// Count tokens the same way `--format json` will render the bundle
-/// (`serde_json::to_string_pretty`), using the same BPE incurs uses for its
+/// (`serde_json::to_string_pretty`), using the same BPE multicast uses for its
 /// built-in `--token-count`/`--token-limit` flags.
 fn count_tokens(value: &Value) -> usize {
     let text = serde_json::to_string_pretty(value).unwrap_or_default();
@@ -249,7 +249,7 @@ fn count_tokens(value: &Value) -> usize {
 fn count_rendered_tokens(value: &Value) -> usize {
     let mut rendered = value.clone();
     if let Some(object) = rendered.as_object_mut() {
-        // Incurs may append a typed result CTA to JSON output. Include its
+        // Multicast may append a typed result CTA to JSON output. Include its
         // field here; the reserve below covers dynamic CTA content such as a
         // skills-update notice that the command cannot know in advance.
         object.insert("cta".to_string(), Value::Null);
@@ -1005,7 +1005,7 @@ pub fn build() -> CommandDef {
     // The budget counts tokens of the data. A table pads every border to the
     // widest cell, which multiplied the bundle several times over; Markdown
     // renders it near the budget.
-    .format(incurs::output::Format::Markdown)
+    .format(multicast::output::Format::Markdown)
     .examples(vec![
         Example {
             command: "recall ranking --json".to_string(),

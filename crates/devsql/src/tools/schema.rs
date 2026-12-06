@@ -1,26 +1,26 @@
 //! `devsql schema` -- list the tables a query can use, or one table's columns.
 
-use incurs::command::{CommandDef, Example, TypedContext, TypedResult};
+use multicast::command::{CommandDef, Example, TypedContext, TypedResult};
 use serde_json::{json, Value};
 
 use super::{engine_from_paths, load_query_tables, read_only_mcp};
 use crate::query_help::{explain_error, table_columns, SchemaRequest, TABLES};
 
-#[derive(incurs::Args, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Args, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct SchemaArgs {
     /// Table to describe; omit to list every table
     table: Option<String>,
 }
 
-#[derive(incurs::Options, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Options, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct SchemaOptions {
     /// Git repository path
-    #[incurs(alias = "r", default = ".")]
+    #[multicast(alias = "r", default = ".")]
     repo: String,
     /// Claude data directory (defaults to ~/.claude)
-    #[incurs(alias = "d")]
+    #[multicast(alias = "d")]
     data_dir: Option<String>,
 }
 

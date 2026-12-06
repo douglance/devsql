@@ -179,7 +179,7 @@ impl CodexIndex {
                  JOIN codex_messages USING (thread_id, record_index)",
             )?;
             let messages = pending
-                .query_map([BATCH_SIZE], |row| {
+                .query_map([BATCH_SIZE as i64], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, i64>(1)?,

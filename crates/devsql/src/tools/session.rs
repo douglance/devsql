@@ -1,16 +1,16 @@
 //! Exact, paginated native conversation reads without a global history scan.
-use incurs::command::{CommandDef, TypedContext, TypedResult};
+use multicast::command::{CommandDef, TypedContext, TypedResult};
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
     io::{BufRead, BufReader},
     path::Path,
 };
-#[derive(serde::Deserialize, incurs::Args)]
+#[derive(serde::Deserialize, multicast::Args)]
 struct Args {
     id: String,
 }
-#[derive(serde::Deserialize, incurs::Options)]
+#[derive(serde::Deserialize, multicast::Options)]
 struct Options {
     source: String,
     data_dir: Option<String>,

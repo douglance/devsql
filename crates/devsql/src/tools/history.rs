@@ -1,7 +1,7 @@
 //! `devsql history` -- show Git commit history for a specific file.
 
-use incurs::command::{CommandContext, CommandDef, CommandHandler, Example, TypedContext};
-use incurs::output::CommandResult;
+use multicast::command::{CommandContext, CommandDef, CommandHandler, Example, TypedContext};
+use multicast::output::CommandResult;
 use serde_json::{json, Value};
 
 use super::{engine_from_options, legacy_context, read_only_mcp, typed_from_result};
@@ -10,24 +10,24 @@ use super::{engine_from_options, legacy_context, read_only_mcp, typed_from_resul
 // Schema
 // ---------------------------------------------------------------------------
 
-#[derive(incurs::Args, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Args, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct HistoryArgs {
     /// File path (or partial path) to get history for
     file: String,
 }
 
-#[derive(incurs::Options, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Options, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct HistoryOptions {
     /// Git repository path
-    #[incurs(alias = "r", default = ".")]
+    #[multicast(alias = "r", default = ".")]
     repo: String,
     /// Claude data directory (defaults to ~/.claude)
-    #[incurs(alias = "d")]
+    #[multicast(alias = "d")]
     data_dir: Option<String>,
     /// Maximum number of commits to return
-    #[incurs(alias = "n", default = 20)]
+    #[multicast(alias = "n", default = 20)]
     limit: i64,
 }
 
