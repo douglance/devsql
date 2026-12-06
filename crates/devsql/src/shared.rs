@@ -73,7 +73,7 @@ pub fn export(engine: &mut UnifiedEngine, machine: &str, path: &Path) -> Result<
                 conn.execute(&sql, params![machine])?;
             }
             conn.pragma_update(
-                Some(rusqlite::DatabaseName::Attached("shared_export")),
+                Some("shared_export"),
                 "user_version",
                 1,
             )?;

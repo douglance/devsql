@@ -1,11 +1,13 @@
 //! Read-only macOS Unified Log virtual table.
 
 use rusqlite::vtab::{
-    eponymous_only_module, sqlite3_vtab, sqlite3_vtab_cursor, Context, IndexConstraintOp,
-    IndexConstraintUsage, IndexInfo, VTab, VTabConfig, VTabConnection, VTabCursor, Values,
+    sqlite3_vtab, sqlite3_vtab_cursor, Context, Filters, IndexConstraintOp, IndexConstraintUsage,
+    IndexInfo, Module, VTab, VTabConfig, VTabConnection, VTabCursor, Values,
 };
 use rusqlite::{Connection, Error, Result};
 use serde_json::Value;
+use std::borrow::Cow;
+use std::ffi::CStr;
 use std::marker::PhantomData;
 use std::os::raw::c_int;
 use std::process::{Child, Command, Stdio};
@@ -128,9 +130,10 @@ impl Default for MacosLogConfig {
 
 pub fn register(conn: &Connection, config: MacosLogConfig) -> Result<MacosLogStats> {
     let stats = MacosLogStats::default();
+    const MODULE: Module<MacosLogsTable> = Module::eponymous_only_module();
     conn.create_module(
         "macos_logs",
-        eponymous_only_module::<MacosLogsTable>(),
+        &MODULE,
         Some(MacosLogModule {
             config,
             stats: stats.clone(),
@@ -153,11 +156,14 @@ unsafe impl<'vtab> VTab<'vtab> for MacosLogsTable {
     fn connect(
         db: &mut VTabConnection,
         aux: Option<&MacosLogModule>,
+        _module_name: &[u8],
+        _database_name: &[u8],
+        _table_name: &[u8],
         _args: &[&[u8]],
-    ) -> Result<(String, Self)> {
+    ) -> Result<(Cow<'static, CStr>, Self)> {
         db.config(VTabConfig::DirectOnly)?;
         Ok((
-            "CREATE TABLE x(
+            c"CREATE TABLE x(
                 timestamp TEXT,
                 event_type TEXT,
                 subsystem TEXT,
@@ -195,7 +201,7 @@ unsafe impl<'vtab> VTab<'vtab> for MacosLogsTable {
                 max_rows HIDDEN,
                 timeout HIDDEN
             )"
-            .to_string(),
+            .into(),
             Self {
                 base: sqlite3_vtab::default(),
                 config: aux.map(|aux| aux.config.clone()).unwrap_or_default(),
@@ -204,7 +210,7 @@ unsafe impl<'vtab> VTab<'vtab> for MacosLogsTable {
         ))
     }
 
-    fn best_index(&self, info: &mut IndexInfo) -> Result<()> {
+    fn best_index(&self, info: &mut IndexInfo) -> Result<bool> {
         let mut argv_index = 1;
         let mut keys = Vec::new();
         let has_order_by = info.num_of_order_by() > 0;
@@ -296,7 +302,7 @@ unsafe impl<'vtab> VTab<'vtab> for MacosLogsTable {
         info.set_idx_str(&keys.join(","));
         info.set_estimated_cost(100.0);
         info.set_estimated_rows(DEFAULT_MAX_ROWS as i64);
-        Ok(())
+        Ok(true)
     }
 
     fn open(&'vtab mut self) -> Result<Self::Cursor> {
@@ -496,7 +502,7 @@ impl MacosLogsCursor<'_> {
 }
 
 unsafe impl VTabCursor for MacosLogsCursor<'_> {
-    fn filter(&mut self, _idx_num: c_int, idx_str: Option<&str>, args: &Values<'_>) -> Result<()> {
+    fn filter(&mut self, _idx_num: c_int, idx_str: Option<&str>, args: &Filters<'_>) -> Result<()> {
         let options = options_from_filter(self.config.clone(), idx_str.unwrap_or_default(), args)?;
         self.stats.reset();
         self.max_rows = options.max_rows;

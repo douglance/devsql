@@ -1,8 +1,8 @@
-use incurs::command::{CommandDef, TypedContext, TypedResult};
+use multicast::command::{CommandDef, TypedContext, TypedResult};
 
 use crate::codex_index::{CodexIndex, SearchOutput};
 
-#[derive(incurs::Args, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Args, serde::Deserialize, serde::Serialize)]
 struct Args {
     /// Space-separated literal search terms
     terms: String,
@@ -10,14 +10,14 @@ struct Args {
     more: Option<Vec<String>>,
 }
 
-#[derive(incurs::Options, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Options, serde::Deserialize, serde::Serialize)]
 struct Options {
     /// Search one exact working directory
     cwd: Option<String>,
     /// Codex data directory (defaults to CODEX_HOME or ~/.codex)
     data_dir: Option<String>,
     /// Maximum number of matches (1–100)
-    #[incurs(alias = "n", default = 10)]
+    #[multicast(alias = "n", default = 10)]
     limit: u32,
 }
 
@@ -65,7 +65,7 @@ pub fn build() -> CommandDef {
     )
     .args::<Args>()
     .options::<Options>()
-    .mcp(incurs::command::McpCommandOptions {
+    .mcp(multicast::command::McpCommandOptions {
         name: Some("session_search".into()),
         ..super::read_only_mcp()
     })

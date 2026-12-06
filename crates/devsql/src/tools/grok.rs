@@ -5,8 +5,8 @@
 //! deliberately stay out of `recall`/`gather` default output — this group is the
 //! explicit way to reach them.
 
-use incurs::cli::Cli;
-use incurs::command::{CommandDef, Example, TypedContext, TypedResult};
+use multicast::cli::Cli;
+use multicast::command::{CommandDef, Example, TypedContext, TypedResult};
 use rusqlite::params;
 use serde_json::{json, Value};
 
@@ -21,11 +21,11 @@ use super::{network_read_mcp, read_only_mcp};
 // Shared plumbing
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Debug, Default, incurs::Options, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, multicast::Options, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct GrokOptions {
     /// Grok Bot data directory (defaults to the desktop app's app-support root)
-    #[incurs(alias = "d")]
+    #[multicast(alias = "d")]
     grok_dir: Option<String>,
 }
 
@@ -175,24 +175,24 @@ fn build_status(
 // search
 // ---------------------------------------------------------------------------
 
-#[derive(incurs::Args, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Args, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct SearchArgs {
     /// Text to look for in Grok Bot messages
     terms: String,
 }
 
-#[derive(Clone, Debug, Default, incurs::Options, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, multicast::Options, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct SearchOptions {
     /// Grok Bot data directory (defaults to the desktop app's app-support root)
-    #[incurs(alias = "d")]
+    #[multicast(alias = "d")]
     grok_dir: Option<String>,
     /// Restrict to one bot, by id or exact name
-    #[incurs(alias = "b")]
+    #[multicast(alias = "b")]
     bot: Option<String>,
     /// Maximum number of matches
-    #[incurs(alias = "n", default = 25)]
+    #[multicast(alias = "n", default = 25)]
     limit: i64,
 }
 
@@ -323,28 +323,28 @@ fn excerpt(text: &str) -> String {
 // sync
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Debug, incurs::Options, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, multicast::Options, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 #[serde(default)]
 struct SyncOptions {
     /// Grok Bot data directory (defaults to the desktop app's app-support root)
-    #[incurs(alias = "d")]
+    #[multicast(alias = "d")]
     grok_dir: Option<String>,
     /// Restrict the backfill to these bots, by id or exact name
-    #[incurs(alias = "b")]
+    #[multicast(alias = "b")]
     bot: Vec<String>,
     /// Maximum transcript pages to fetch per bot
-    #[incurs(default = 50)]
+    #[multicast(default = 50)]
     max_pages: i64,
     /// Entries requested per page
-    #[incurs(default = 200)]
+    #[multicast(default = 200)]
     page_size: i64,
     /// Page to the beginning instead of stopping at already-known entries
     full: bool,
     /// Ingest local replicas only; do not contact the gateway
     offline: bool,
     /// Per-grokctl-call timeout in seconds
-    #[incurs(default = 60)]
+    #[multicast(default = 60)]
     timeout: u64,
     /// Explicit path to the grokctl binary
     grokctl: Option<String>,
