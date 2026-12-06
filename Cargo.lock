@@ -591,7 +591,7 @@ dependencies = [
 
 [[package]]
 name = "ccql"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -1122,7 +1122,7 @@ dependencies = [
 
 [[package]]
 name = "devsql"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "assert_cmd",
  "async-trait",
@@ -2827,9 +2827,9 @@ dependencies = [
 
 [[package]]
 name = "multicast"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83d2fe52b7c22bd8eb0cbfd1a166f23d5cb2697dd61e6967ab15e0fbfc632802"
+checksum = "0cda373a4e19bb34111911089a3aaa0975db6b5cc50fb8d07e90ceb6b1117a8f"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -2855,9 +2855,9 @@ dependencies = [
 
 [[package]]
 name = "multicast-codemode"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1836380b9f5ea015dceb607ef7c72f60302a345a74ecb4b5481d7cd61daeaafc"
+checksum = "01ac3d63917f0469f79465d2e8fbadcd4f2c315eaa36b993a92caf20ae2db56d"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2880,9 +2880,9 @@ dependencies = [
 
 [[package]]
 name = "multicast-codemode-local"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b7796a1fa3b850d9b7ff26dd067c30329147afd3ff7610ac6b9ea3b8bca4a53"
+checksum = "8365c2c1b12a2c867b4242c95b8ec8438175c2f24f6dfeb42b11d06c22c83d4c"
 dependencies = [
  "async-trait",
  "cc",
@@ -2897,9 +2897,9 @@ dependencies = [
 
 [[package]]
 name = "multicast-codemode-mcp"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f912c6a83837cc0745e008fbb0597238a6b94a9c20623939b1c82207d02d4113"
+checksum = "6ed84915d34a1b58d3016b4c4e41b1a2938ca9218ae58026c8107076bc062429"
 dependencies = [
  "http",
  "multicast",
@@ -2916,9 +2916,9 @@ dependencies = [
 
 [[package]]
 name = "multicast-extras"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cba6730a45bbf41a707e1bc46e14c70538f97a5f1efdaa9033f65fb8ffe26253"
+checksum = "17311e826af7306165c7f92ff8d18e9ffa1e42aa1f738171aa642cd62e8c51b1"
 dependencies = [
  "multicast",
  "serde_json",
@@ -2926,9 +2926,9 @@ dependencies = [
 
 [[package]]
 name = "multicast-macros"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "261fa5ffbb05b5654ca828f1b5614cab29997f501a1e96df2e6b699b607d16f4"
+checksum = "b149744e69702c2135a892d11d8aeecd26c6658cc4af7d856f3a003be68845cf"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2937,9 +2937,9 @@ dependencies = [
 
 [[package]]
 name = "multicast-mcp-protocol"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6ac8c96b5059bcf1f991fa4199fc64d5dad7d3e34eafd3777f409fe96c1fc76"
+checksum = "a41e6571b699851a9ededffc7af48341d0970c06b0793f311d82a1ae32f9b4ff"
 dependencies = [
  "serde",
  "serde_json",
@@ -5666,7 +5666,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vcsql"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "anyhow",
  "assert_cmd",
