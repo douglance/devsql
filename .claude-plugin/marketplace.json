@@ -9,7 +9,7 @@
       "name": "devsql",
       "source": "./plugin",
       "description": "Use Code Mode to query AI coding history, shell history, Git, and source code.",
-      "version": "0.8.2",
+      "version": "0.8.3",
       "author": {
         "name": "Doug Lance"
       }
