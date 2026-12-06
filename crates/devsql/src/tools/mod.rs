@@ -1,7 +1,7 @@
 //! Agent tool commands for deterministic code intelligence queries.
 //!
 //! Each submodule provides a `build()` function that returns a `CommandDef`
-//! for use with the incurs CLI framework.
+//! for use with the multicast CLI framework.
 
 pub mod context;
 pub mod diff;
@@ -18,10 +18,10 @@ pub mod shared;
 use std::path::PathBuf;
 
 use crate::UnifiedEngine;
-use incurs::command::{
+use multicast::command::{
     CommandContext, McpAnnotations, McpCommandOptions, TypedContext, TypedResult,
 };
-use incurs::output::CommandResult;
+use multicast::output::CommandResult;
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Serialize};
 

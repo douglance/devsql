@@ -1,8 +1,8 @@
 //! `devsql diff` -- compare two Git refs and return file-level and symbol-level stats.
 
 use git2::Delta;
-use incurs::command::{CommandContext, CommandDef, CommandHandler, Example, TypedContext};
-use incurs::output::CommandResult;
+use multicast::command::{CommandContext, CommandDef, CommandHandler, Example, TypedContext};
+use multicast::output::CommandResult;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -14,7 +14,7 @@ use crate::providers::detect_language;
 // Schema
 // ---------------------------------------------------------------------------
 
-#[derive(incurs::Args, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Args, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct DiffArgs {
     /// Base ref (commit, branch, tag)
@@ -23,14 +23,14 @@ struct DiffArgs {
     head: String,
 }
 
-#[derive(incurs::Options, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Options, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct DiffOptions {
     /// Git repository path
-    #[incurs(alias = "r", default = ".")]
+    #[multicast(alias = "r", default = ".")]
     repo: String,
     /// Maximum number of files to return
-    #[incurs(alias = "n", default = 100)]
+    #[multicast(alias = "n", default = 100)]
     limit: i64,
 }
 

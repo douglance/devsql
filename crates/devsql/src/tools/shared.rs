@@ -1,20 +1,20 @@
 //! Commands for machine-labeled shared history snapshots.
 use crate::UnifiedEngine;
-use incurs::cli::Cli;
-use incurs::command::{CommandDef, TypedContext, TypedResult};
+use multicast::cli::Cli;
+use multicast::command::{CommandDef, TypedContext, TypedResult};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
 
-#[derive(incurs::Args, Deserialize)]
+#[derive(multicast::Args, Deserialize)]
 struct ExportArgs {
     /// Destination file; must not already exist.
     path: String,
     /// Stable machine identifier.
     machine: String,
 }
-#[derive(incurs::Options, Deserialize)]
+#[derive(multicast::Options, Deserialize)]
 struct ExportOptions {
     /// Claude data directory.
     data_dir: Option<String>,
@@ -65,12 +65,12 @@ fn export_command() -> CommandDef {
     .done()
 }
 
-#[derive(incurs::Args, Deserialize)]
+#[derive(multicast::Args, Deserialize)]
 struct QueryArgs {
     /// SQL to execute over all snapshots.
     query: String,
 }
-#[derive(incurs::Options, Deserialize)]
+#[derive(multicast::Options, Deserialize)]
 struct QueryOptions {
     /// Directory containing machine snapshots (for a local host).
     dir: Option<String>,
@@ -123,12 +123,12 @@ fn query_command() -> CommandDef {
     .mcp(super::network_read_mcp())
     .done()
 }
-#[derive(incurs::Args, Deserialize)]
+#[derive(multicast::Args, Deserialize)]
 struct SyncArgs {
     /// Tailscale name of the shared host.
     host: String,
 }
-#[derive(incurs::Options, Deserialize)]
+#[derive(multicast::Options, Deserialize)]
 struct SyncOptions {
     /// Claude data directory.
     data_dir: Option<String>,

@@ -1,7 +1,7 @@
 //! `devsql impact` -- analyze a file's exported symbols and potential dependents.
 
-use incurs::command::{CommandContext, CommandDef, CommandHandler, Example, TypedContext};
-use incurs::output::CommandResult;
+use multicast::command::{CommandContext, CommandDef, CommandHandler, Example, TypedContext};
+use multicast::output::CommandResult;
 use serde_json::{json, Value};
 
 use super::{engine_from_options, legacy_context, read_only_mcp, typed_from_result};
@@ -10,24 +10,24 @@ use super::{engine_from_options, legacy_context, read_only_mcp, typed_from_resul
 // Schema
 // ---------------------------------------------------------------------------
 
-#[derive(incurs::Args, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Args, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct ImpactArgs {
     /// File path (or partial path) to analyze
     file: String,
 }
 
-#[derive(incurs::Options, serde::Deserialize, serde::Serialize)]
+#[derive(multicast::Options, serde::Deserialize, serde::Serialize)]
 #[allow(dead_code)]
 struct ImpactOptions {
     /// Git repository path
-    #[incurs(alias = "r", default = ".")]
+    #[multicast(alias = "r", default = ".")]
     repo: String,
     /// Claude data directory (defaults to ~/.claude)
-    #[incurs(alias = "d")]
+    #[multicast(alias = "d")]
     data_dir: Option<String>,
     /// Depth of dependency analysis (reserved for future use)
-    #[incurs(default = 1)]
+    #[multicast(default = 1)]
     depth: i64,
 }
 
