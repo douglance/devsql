@@ -243,6 +243,13 @@ impl UnifiedEngine {
 
     /// Execute a SQL query and return results as JSON values
     pub fn query(&self, sql: &str) -> Result<Vec<Value>> {
+        Ok(self.query_limited(sql, None)?.0)
+    }
+
+    /// Execute a SQL query, stopping after `limit` rows. The flag is true when
+    /// the query had more rows than were returned. SQLite produces rows
+    /// lazily, so an unsorted query stops scanning once the page is full.
+    pub fn query_limited(&self, sql: &str, limit: Option<usize>) -> Result<(Vec<Value>, bool)> {
         let mut stmt = self.conn.prepare(sql)?;
         let column_names: Vec<String> = stmt
             .column_names()
@@ -270,7 +277,14 @@ impl UnifiedEngine {
             Ok(Value::Object(obj))
         })?;
 
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        let mut out = Vec::new();
+        for row in rows {
+            if limit.is_some_and(|limit| out.len() >= limit) {
+                return Ok((out, true));
+            }
+            out.push(row?);
+        }
+        Ok((out, false))
     }
 
     // --- Table loaders ---
@@ -328,89 +342,32 @@ impl UnifiedEngine {
     }
 
     fn load_transcripts(&mut self) -> Result<()> {
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS transcripts (
-                rowid INTEGER PRIMARY KEY,
-                type TEXT,
-                content TEXT,
-                tool_name TEXT,
-                session_id TEXT,
-                _source_file TEXT,
-                _session_id TEXT,
-                _project TEXT,
-                _agent_id TEXT,
-                timestamp TEXT,
-                model TEXT,
-                usage_input_tokens INTEGER,
-                usage_output_tokens INTEGER,
-                usage_cache_read_input_tokens INTEGER,
-                usage_cache_creation_input_tokens INTEGER,
-                usage_ephemeral_5m_input_tokens INTEGER,
-                usage_ephemeral_1h_input_tokens INTEGER,
-                usage_service_tier TEXT
-            )",
-            [],
-        )?;
-
         let Some(config) = self.ccql_config() else {
+            self.conn.execute_batch(EMPTY_TRANSCRIPTS_TABLE_SQL)?;
             return Ok(());
         };
 
-        let tx = self.conn.transaction()?;
-        {
-            let mut stmt = tx.prepare(
-                "INSERT INTO transcripts (type, content, tool_name, session_id,
-                    _source_file, _session_id, _project, _agent_id, timestamp,
-                    model, usage_input_tokens, usage_output_tokens,
+        let files = discover_transcript_files(&config);
+        let cache_path = claude_transcript_cache_path(&self.claude_data_dir);
+        let mut cache = open_claude_transcript_cache(&cache_path)?;
+        sync_claude_transcript_cache(&mut cache, &files)?;
+        drop(cache);
+
+        self.conn.execute(
+            "ATTACH DATABASE ?1 AS claude_transcript_index",
+            [cache_path.to_string_lossy().as_ref()],
+        )?;
+        self.conn.execute_batch(
+            "CREATE TEMP VIEW transcripts AS
+             SELECT rowid, type, content, tool_name, session_id,
+                    source_path AS _source_file, session_id AS _session_id,
+                    project AS _project, agent_id AS _agent_id, timestamp, model,
+                    usage_input_tokens, usage_output_tokens,
                     usage_cache_read_input_tokens, usage_cache_creation_input_tokens,
                     usage_ephemeral_5m_input_tokens, usage_ephemeral_1h_input_tokens,
-                    usage_service_tier)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
-            )?;
-
-            for file in discover_transcript_files(&config) {
-                let content = match std::fs::read_to_string(&file.path) {
-                    Ok(c) => c,
-                    Err(_) => continue,
-                };
-
-                for line in content.lines() {
-                    let Ok(entry) = serde_json::from_str::<Value>(line) else {
-                        continue;
-                    };
-
-                    let msg_type = entry.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                    let (msg_content, tool_name) = transcript_message_fields(&entry);
-                    let timestamp = entry.get("timestamp").and_then(|v| v.as_str());
-
-                    let usage: HashMap<&str, &Value> =
-                        flattened_usage_fields(&entry).into_iter().collect();
-                    let usage_int = |key: &str| usage.get(key).and_then(|v| v.as_i64());
-
-                    stmt.execute(params![
-                        msg_type,
-                        msg_content,
-                        tool_name,
-                        file.session_id,
-                        file.source_file,
-                        file.session_id,
-                        file.project,
-                        file.agent_id,
-                        timestamp,
-                        usage.get("model").and_then(|v| v.as_str()),
-                        usage_int("usage_input_tokens"),
-                        usage_int("usage_output_tokens"),
-                        usage_int("usage_cache_read_input_tokens"),
-                        usage_int("usage_cache_creation_input_tokens"),
-                        usage_int("usage_ephemeral_5m_input_tokens"),
-                        usage_int("usage_ephemeral_1h_input_tokens"),
-                        usage.get("usage_service_tier").and_then(|v| v.as_str()),
-                    ])?;
-                }
-            }
-        }
-        tx.commit()?;
-
+                    usage_service_tier
+             FROM claude_transcript_index.transcripts;",
+        )?;
         Ok(())
     }
 
@@ -1047,6 +1004,200 @@ fn create_empty_sessions_table(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+const EMPTY_TRANSCRIPTS_TABLE_SQL: &str = "CREATE TABLE IF NOT EXISTS transcripts (
+    rowid INTEGER PRIMARY KEY,
+    type TEXT,
+    content TEXT,
+    tool_name TEXT,
+    session_id TEXT,
+    _source_file TEXT,
+    _session_id TEXT,
+    _project TEXT,
+    _agent_id TEXT,
+    timestamp TEXT,
+    model TEXT,
+    usage_input_tokens INTEGER,
+    usage_output_tokens INTEGER,
+    usage_cache_read_input_tokens INTEGER,
+    usage_cache_creation_input_tokens INTEGER,
+    usage_ephemeral_5m_input_tokens INTEGER,
+    usage_ephemeral_1h_input_tokens INTEGER,
+    usage_service_tier TEXT
+);";
+
+fn claude_transcript_cache_path(claude_data_dir: &Path) -> PathBuf {
+    crate::cache::cache_path("claude-transcripts", claude_data_dir)
+}
+
+/// Opens the persistent transcripts cache. It lives apart from the tool-call
+/// index so a multi-gigabyte transcript sync never holds the tool-call lock.
+fn open_claude_transcript_cache(path: &Path) -> Result<Connection> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+        set_private_directory_permissions(parent)?;
+    }
+    let conn = Connection::open(path)?;
+    set_private_file_permissions(path)?;
+    conn.busy_timeout(Duration::from_secs(30))?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         CREATE TABLE IF NOT EXISTS transcript_source_files (
+            source_path TEXT PRIMARY KEY,
+            size INTEGER NOT NULL,
+            modified_ns INTEGER NOT NULL,
+            tail_hash TEXT
+         );
+         CREATE TABLE IF NOT EXISTS transcripts (
+            rowid INTEGER PRIMARY KEY,
+            type TEXT,
+            content TEXT,
+            tool_name TEXT,
+            session_id TEXT,
+            source_path TEXT NOT NULL,
+            project TEXT,
+            agent_id TEXT,
+            timestamp TEXT,
+            model TEXT,
+            usage_input_tokens INTEGER,
+            usage_output_tokens INTEGER,
+            usage_cache_read_input_tokens INTEGER,
+            usage_cache_creation_input_tokens INTEGER,
+            usage_ephemeral_5m_input_tokens INTEGER,
+            usage_ephemeral_1h_input_tokens INTEGER,
+            usage_service_tier TEXT
+         );
+         CREATE INDEX IF NOT EXISTS idx_claude_transcripts_source
+           ON transcripts(source_path);
+         CREATE INDEX IF NOT EXISTS idx_claude_transcripts_session_timestamp
+           ON transcripts(session_id, timestamp);
+         CREATE INDEX IF NOT EXISTS idx_claude_transcripts_timestamp
+           ON transcripts(timestamp);",
+    )?;
+    set_private_cache_sidecar_permissions(path)?;
+    Ok(conn)
+}
+
+fn claude_cached_transcript_file_states(
+    conn: &Connection,
+) -> Result<HashMap<String, ClaudeCacheFileState>> {
+    let mut statement =
+        conn.prepare("SELECT source_path, size, modified_ns FROM transcript_source_files")?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            ClaudeCacheFileState {
+                size: row.get::<_, i64>(1)? as u64,
+                modified_ns: row.get(2)?,
+            },
+        ))
+    })?;
+    Ok(rows.collect::<std::result::Result<HashMap<_, _>, _>>()?)
+}
+
+/// Brings the transcripts cache up to date: unchanged files are skipped,
+/// files that only grew are read from where the last sync stopped, and any
+/// other change re-reads the file from the start.
+fn sync_claude_transcript_cache(cache: &mut Connection, files: &[TranscriptFile]) -> Result<()> {
+    let current = claude_file_states(files);
+    if claude_cached_transcript_file_states(cache)? == current {
+        return Ok(());
+    }
+
+    cache.busy_timeout(Duration::from_millis(100))?;
+    let tx = match cache.transaction_with_behavior(TransactionBehavior::Immediate) {
+        Ok(tx) => tx,
+        Err(error) if is_busy_sql_error(&error) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let cached = claude_cached_transcript_file_states(&tx)?;
+    if cached == current {
+        tx.commit()?;
+        return Ok(());
+    }
+
+    {
+        let mut insert = tx.prepare(
+            "INSERT INTO transcripts (type, content, tool_name, session_id, source_path,
+                project, agent_id, timestamp, model, usage_input_tokens, usage_output_tokens,
+                usage_cache_read_input_tokens, usage_cache_creation_input_tokens,
+                usage_ephemeral_5m_input_tokens, usage_ephemeral_1h_input_tokens,
+                usage_service_tier)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+        )?;
+        for file in files {
+            let source_path = file.path.to_string_lossy().into_owned();
+            let Some(state) = current.get(&source_path) else {
+                continue;
+            };
+            if cached.get(&source_path) == Some(state) {
+                continue;
+            }
+            let offset = append_offset(
+                &tx,
+                "transcript_source_files",
+                &file.path,
+                &source_path,
+                cached.get(&source_path),
+                state,
+            )?;
+            if offset.is_none() {
+                tx.execute(
+                    "DELETE FROM transcripts WHERE source_path = ?1",
+                    [&source_path],
+                )?;
+            }
+            visit_jsonl_candidates_from_offset(&file.path, &[], offset.unwrap_or(0), |entry| {
+                let msg_type = entry.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                let (msg_content, tool_name) = transcript_message_fields(&entry);
+                let timestamp = entry.get("timestamp").and_then(|v| v.as_str());
+                let usage: HashMap<&str, &Value> =
+                    flattened_usage_fields(&entry).into_iter().collect();
+                let usage_int = |key: &str| usage.get(key).and_then(|v| v.as_i64());
+                insert.execute(params![
+                    msg_type,
+                    msg_content,
+                    tool_name,
+                    file.session_id,
+                    source_path,
+                    file.project,
+                    file.agent_id,
+                    timestamp,
+                    usage.get("model").and_then(|v| v.as_str()),
+                    usage_int("usage_input_tokens"),
+                    usage_int("usage_output_tokens"),
+                    usage_int("usage_cache_read_input_tokens"),
+                    usage_int("usage_cache_creation_input_tokens"),
+                    usage_int("usage_ephemeral_5m_input_tokens"),
+                    usage_int("usage_ephemeral_1h_input_tokens"),
+                    usage.get("usage_service_tier").and_then(|v| v.as_str()),
+                ])?;
+                Ok(())
+            })?;
+            let tail_hash = file_tail_hash(&file.path, state.size);
+            tx.execute(
+                "INSERT OR REPLACE INTO transcript_source_files
+                    (source_path, size, modified_ns, tail_hash)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![source_path, state.size as i64, state.modified_ns, tail_hash],
+            )?;
+        }
+    }
+
+    for source_path in cached.keys().filter(|path| !current.contains_key(*path)) {
+        tx.execute(
+            "DELETE FROM transcripts WHERE source_path = ?1",
+            [source_path],
+        )?;
+        tx.execute(
+            "DELETE FROM transcript_source_files WHERE source_path = ?1",
+            [source_path],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 fn claude_tool_cache_path(claude_data_dir: &Path) -> PathBuf {
     crate::cache::cache_path("claude-tool-index", claude_data_dir)
 }
@@ -1230,6 +1381,9 @@ fn cached_tail_hash(conn: &Connection, table: &str, source_path: &str) -> Result
         "source_files" => "SELECT tail_hash FROM source_files WHERE source_path = ?1",
         "session_source_files" => {
             "SELECT tail_hash FROM session_source_files WHERE source_path = ?1"
+        }
+        "transcript_source_files" => {
+            "SELECT tail_hash FROM transcript_source_files WHERE source_path = ?1"
         }
         _ => unreachable!("fixed cache metadata table"),
     };
@@ -2051,6 +2205,42 @@ mod tests {
                 {"session_id":"modern","content":"tool output","tool_name":""},
             ])
         );
+    }
+
+    #[test]
+    fn transcripts_cache_follows_appends_rewrites_and_removals() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projects/demo");
+        std::fs::create_dir_all(&project).unwrap();
+        let a = project.join("a.jsonl");
+        let b = project.join("b.jsonl");
+        let line = |text: &str| format!(r#"{{"type":"user","message":{{"content":"{text}"}}}}"#);
+        std::fs::write(&a, format!("{}\n", line("one"))).unwrap();
+        std::fs::write(&b, format!("{}\n", line("other"))).unwrap();
+        let contents = || {
+            let mut engine = UnifiedEngine::new(dir.path().into(), dir.path().into()).unwrap();
+            engine.load_claude_tables(&["transcripts"]).unwrap();
+            engine
+                .query("SELECT content FROM transcripts ORDER BY content")
+                .unwrap()
+                .into_iter()
+                .map(|row| row["content"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(contents(), ["one", "other"]);
+
+        std::fs::write(&a, format!("{}\n{}\n", line("one"), line("two"))).unwrap();
+        assert_eq!(contents(), ["one", "other", "two"]);
+
+        std::fs::write(
+            &a,
+            format!("{}\n{}\n{}\n", line("uno"), line("two"), line("three")),
+        )
+        .unwrap();
+        assert_eq!(contents(), ["other", "three", "two", "uno"]);
+
+        std::fs::remove_file(&b).unwrap();
+        assert_eq!(contents(), ["three", "two", "uno"]);
     }
 
     #[test]
