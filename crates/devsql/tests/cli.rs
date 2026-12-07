@@ -474,3 +474,85 @@ fn session_search_finds_older_archived_evidence_and_follows_the_record() {
         serde_json::json!([])
     );
 }
+
+fn history_rows(n: usize) -> TempDir {
+    let temp = TempDir::new().expect("temp");
+    let lines: Vec<String> = (0..n)
+        .map(|i| {
+            format!(
+                r#"{{"display":"prompt {i}","timestamp":{},"project":"/p"}}"#,
+                1_754_402_100_000u64 + i as u64
+            )
+        })
+        .collect();
+    write(&temp.path().join("history.jsonl"), &lines.join("\n"));
+    temp
+}
+
+fn query_rows(data: &TempDir, sql: &str, extra: &[&str]) -> (usize, String) {
+    let codex_home = TempDir::new().expect("codex");
+    let mut args = vec![
+        "query",
+        sql,
+        "--data-dir",
+        data.path().to_str().unwrap(),
+        "--format",
+        "json",
+    ];
+    args.extend_from_slice(extra);
+    let output = Command::new(env!("CARGO_BIN_EXE_devsql"))
+        .env("CODEX_HOME", codex_home.path())
+        .args(args)
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let parsed: Value = serde_json::from_slice(&output.stdout).expect("valid json");
+    (
+        parsed.as_array().expect("rows array").len(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn query_caps_rows_and_says_so() {
+    let data = history_rows(5);
+    let (rows, stderr) = query_rows(&data, "SELECT display FROM history", &["--limit", "2"]);
+    assert_eq!(rows, 2);
+    assert!(stderr.contains("first 2 rows"), "stderr: {stderr}");
+}
+
+#[test]
+fn query_cap_is_silent_when_nothing_was_cut() {
+    let data = history_rows(5);
+    let (rows, stderr) = query_rows(&data, "SELECT display FROM history", &["--limit", "5"]);
+    assert_eq!(rows, 5);
+    assert!(!stderr.contains("first"), "stderr: {stderr}");
+}
+
+#[test]
+fn query_own_limit_wins_over_cap() {
+    let data = history_rows(5);
+    let (rows, stderr) = query_rows(
+        &data,
+        "SELECT display FROM history LIMIT 4",
+        &["--limit", "2"],
+    );
+    assert_eq!(rows, 4);
+    assert!(!stderr.contains("first"), "stderr: {stderr}");
+}
+
+#[test]
+fn query_limit_zero_returns_every_row() {
+    let data = history_rows(5);
+    let (rows, _) = query_rows(&data, "SELECT display FROM history", &["--limit", "0"]);
+    assert_eq!(rows, 5);
+}
+
+#[test]
+fn query_default_cap_is_200() {
+    let data = history_rows(250);
+    let (rows, stderr) = query_rows(&data, "SELECT display FROM history", &[]);
+    assert_eq!(rows, 200);
+    assert!(stderr.contains("first 200 rows"), "stderr: {stderr}");
+}
