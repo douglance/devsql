@@ -11,7 +11,7 @@ use multicast::cli::Cli;
 use multicast::command::{CommandDef, Example, TypedContext, TypedResult};
 use multicast::output::{CtaBlock, CtaEntry};
 use multicast_codemode::{
-    CodeMode, CodeModeRunOptions, CodeModeService, ExecutionState, MulticastConnector, MemoryStore,
+    CodeMode, CodeModeRunOptions, CodeModeService, ExecutionState, MemoryStore, MulticastConnector,
     SearchOutput,
 };
 use multicast_codemode_local::{LocalCodeModeService, LocalExecutor};
@@ -109,6 +109,30 @@ struct QueryOptions {
     /// Maximum macOS Unified Log scan duration in seconds
     #[multicast(default = 30)]
     log_timeout: u64,
+    /// Rows to return when the SQL has no LIMIT of its own; 0 returns every row
+    #[multicast(default = 200)]
+    limit: usize,
+}
+
+/// True when the statement ends with its own LIMIT clause, which then wins
+/// over the default row cap.
+fn has_trailing_limit(sql: &str) -> bool {
+    static TRAILING_LIMIT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    TRAILING_LIMIT
+        .get_or_init(|| {
+            regex::Regex::new(r"(?i)\bLIMIT\s+[^;()]+?(\s+OFFSET\s+[^;()]+)?\s*;?\s*$").unwrap()
+        })
+        .is_match(sql)
+}
+
+/// The note an agent sees when a page holds fewer rows than the query has.
+fn truncation_note(returned: usize, results: &[Value], elapsed: std::time::Duration) -> String {
+    let bytes = serde_json::to_string(results).map_or(0, |s| s.len());
+    format!(
+        "Returned the first {returned} rows; the query has more ({:.1}s, ~{} tokens). Add LIMIT/OFFSET or WHERE to the SQL, or pass --limit 0 for every row.",
+        elapsed.as_secs_f64(),
+        bytes / 4,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -127,6 +151,7 @@ async fn run_query(ctx: TypedContext<QueryArgs, QueryOptions, ()>) -> TypedResul
 }
 
 fn run_query_blocking(ctx: TypedContext<QueryArgs, QueryOptions, ()>) -> TypedResult<QueryOutput> {
+    let started = std::time::Instant::now();
     let query = ctx.args.query;
     if let Some(request) = schema_request(&query) {
         return devsql::tools::schema::answer(
@@ -157,26 +182,44 @@ fn run_query_blocking(ctx: TypedContext<QueryArgs, QueryOptions, ()>) -> TypedRe
         return error.into_typed();
     }
 
-    match engine.query(&query) {
-        Ok(results) => {
+    let limit = (ctx.options.limit > 0 && !has_trailing_limit(&query)).then_some(ctx.options.limit);
+    match engine.query_limited(&query, limit) {
+        Ok((results, truncated)) => {
+            let mut notes = Vec::new();
+            let mut commands = Vec::new();
+            if truncated {
+                let note = truncation_note(results.len(), &results, started.elapsed());
+                // Piped output drops the call-to-action for array results, so
+                // scripts would never learn the rows were cut. Say it on stderr.
+                if !code_mode_requested() && !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+                    eprintln!("devsql: {note}");
+                }
+                notes.push(note);
+                commands.push(CtaEntry::Detailed {
+                    command: "query <SQL> --limit 0".to_string(),
+                    description: Some("Return every row".to_string()),
+                });
+            }
             if let Some((rows, reason)) = engine.macos_log_truncation() {
+                notes.push(format!(
+                    "macos_logs returned a partial scan after {rows} rows: {reason}. Narrow the time window or predicate, or raise the relevant log bound."
+                ));
+                commands.push(CtaEntry::Detailed {
+                    command: "query <SQL> --log-last 5m".to_string(),
+                    description: Some("Rerun with a narrower window or predicate".to_string()),
+                });
+            }
+            if notes.is_empty() {
+                TypedResult::ok(results)
+            } else {
                 TypedResult::Ok {
                     data: results,
                     exit_code: None,
                     cta: Some(CtaBlock {
-                        commands: vec![CtaEntry::Detailed {
-                            command: "query <SQL> --log-last 5m".to_string(),
-                            description: Some(
-                                "Rerun with a narrower window or predicate".to_string(),
-                            ),
-                        }],
-                        description: Some(format!(
-                            "macos_logs returned a partial scan after {rows} rows: {reason}. Narrow the time window or predicate, or raise the relevant log bound."
-                        )),
+                        commands,
+                        description: Some(notes.join(" ")),
                     }),
                 }
-            } else {
-                TypedResult::ok(results)
             }
         }
         Err(e) => {
@@ -267,7 +310,10 @@ fn build_cli() -> Cli {
         ))
         .command(
             "query",
-            query_command("query", "Execute a SQL query against developer-local data"),
+            query_command(
+                "query",
+                "Execute a SQL query against developer-local data. Without a LIMIT in the SQL, returns at most --limit rows (default 200); when rows were cut the result is {data, cta} and cta says so.",
+            ),
         )
         .command("session", devsql::tools::session::build())
         .command("session-search", devsql::tools::session_search::build())
