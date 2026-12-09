@@ -1,9 +1,13 @@
 //! Machine-labeled snapshots for shared history.
 
 use crate::{Error, Result, UnifiedEngine};
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::limits::Limit;
 use rusqlite::{params, Connection, OpenFlags};
 use serde_json::Value;
 use std::path::Path;
+
+const SNAPSHOT_SCHEMA_PREFIX: &str = "devsql_snapshot_";
 
 const TABLES: &[&str] = &[
     "history",
@@ -72,11 +76,7 @@ pub fn export(engine: &mut UnifiedEngine, machine: &str, path: &Path) -> Result<
                 let sql = sql.replace(&format!("main.{table}"), table);
                 conn.execute(&sql, params![machine])?;
             }
-            conn.pragma_update(
-                Some("shared_export"),
-                "user_version",
-                1,
-            )?;
+            conn.pragma_update(Some("shared_export"), "user_version", 1)?;
             conn.execute_batch("COMMIT")?;
             Ok(())
         })();
@@ -100,6 +100,32 @@ pub fn query(paths: &[std::path::PathBuf], sql: &str) -> Result<Vec<Value>> {
             "shared queries must start with SELECT or WITH".into(),
         ));
     }
+    let conn = query_connection(paths, sql)?;
+    let mut stmt = conn.prepare(sql)?;
+    if !stmt.readonly() {
+        return Err(Error::Query("shared queries must be read-only".into()));
+    }
+    let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+    let rows = stmt.query_map([], |row| {
+        let mut obj = serde_json::Map::new();
+        for (i, name) in names.iter().enumerate() {
+            let value = match row.get_ref(i)? {
+                rusqlite::types::ValueRef::Null => Value::Null,
+                rusqlite::types::ValueRef::Integer(v) => Value::from(v),
+                rusqlite::types::ValueRef::Real(v) => Value::from(v),
+                rusqlite::types::ValueRef::Text(v) => {
+                    Value::String(String::from_utf8_lossy(v).into_owned())
+                }
+                rusqlite::types::ValueRef::Blob(_) => Value::Null,
+            };
+            obj.insert(name.clone(), value);
+        }
+        Ok(Value::Object(obj))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn query_connection(paths: &[std::path::PathBuf], sql: &str) -> Result<Connection> {
     let conn = Connection::open("")?;
     conn.execute_batch(
         "CREATE TABLE shared_snapshots (_machine TEXT NOT NULL, modified_at INTEGER NOT NULL)",
@@ -109,10 +135,20 @@ pub fn query(paths: &[std::path::PathBuf], sql: &str) -> Result<Vec<Value>> {
         .filter(|word| !word.is_empty())
         .map(str::to_ascii_lowercase)
         .collect();
-    let selected: Vec<&&str> = TABLES
+    let selected: Vec<&str> = TABLES
         .iter()
-        .filter(|table| words.iter().any(|word| word == **table))
+        .copied()
+        .filter(|table| words.iter().any(|word| word == *table))
         .collect();
+    // Views do not provide merged rowids or appear as materialized tables in
+    // the main schema. Preserve those queries and sets beyond SQLite's limit.
+    let view_compatible = paths.len() <= conn.limit(Limit::SQLITE_LIMIT_ATTACHED)? as usize
+        && !words.iter().any(|word| {
+            matches!(word.as_str(), "main" | "temp" | "rowid" | "_rowid_" | "oid")
+                || word.starts_with("sqlite_")
+                || word.starts_with("pragma_")
+                || word.starts_with(SNAPSHOT_SCHEMA_PREFIX)
+        });
     let mut schemas = std::collections::HashMap::new();
     for (i, path) in paths.iter().enumerate() {
         let machine = path
@@ -162,6 +198,17 @@ pub fn query(paths: &[std::path::PathBuf], sql: &str) -> Result<Vec<Value>> {
             }
         }
         drop(snapshot);
+        if view_compatible {
+            let absolute = std::path::absolute(path)?;
+            let mut uri = url::Url::from_file_path(absolute)
+                .map_err(|()| Error::Query("invalid snapshot path".into()))?;
+            uri.set_query(Some("mode=ro"));
+            conn.execute(
+                &format!("ATTACH DATABASE ?1 AS {SNAPSHOT_SCHEMA_PREFIX}{i}"),
+                [uri.as_str()],
+            )?;
+            continue;
+        }
         conn.execute(
             "ATTACH DATABASE ?1 AS incoming",
             [path.to_string_lossy().as_ref()],
@@ -179,28 +226,39 @@ pub fn query(paths: &[std::path::PathBuf], sql: &str) -> Result<Vec<Value>> {
     if paths.is_empty() {
         return Err(Error::Query("no shared snapshots".into()));
     }
-    let mut stmt = conn.prepare(sql)?;
-    if !stmt.readonly() {
-        return Err(Error::Query("shared queries must be read-only".into()));
-    }
-    let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
-    let rows = stmt.query_map([], |row| {
-        let mut obj = serde_json::Map::new();
-        for (i, name) in names.iter().enumerate() {
-            let value = match row.get_ref(i)? {
-                rusqlite::types::ValueRef::Null => Value::Null,
-                rusqlite::types::ValueRef::Integer(v) => Value::from(v),
-                rusqlite::types::ValueRef::Real(v) => Value::from(v),
-                rusqlite::types::ValueRef::Text(v) => {
-                    Value::String(String::from_utf8_lossy(v).into_owned())
-                }
-                rusqlite::types::ValueRef::Blob(_) => Value::Null,
-            };
-            obj.insert(name.clone(), value);
+    if view_compatible {
+        for table in &selected {
+            let union = (0..paths.len())
+                .map(|i| format!("SELECT * FROM {SNAPSHOT_SCHEMA_PREFIX}{i}.{table}"))
+                .collect::<Vec<_>>()
+                .join(" UNION ALL ");
+            conn.execute_batch(&format!("CREATE TEMP VIEW {table} AS {union}"))?;
         }
-        Ok(Value::Object(obj))
-    })?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        // Only the public views can read snapshot tables. SQLite emits a
+        // columnless read on an underlying table for some COUNT(*) plans.
+        conn.authorizer(Some(move |context: AuthContext<'_>| {
+            match (context.database_name, context.action) {
+                (
+                    Some(db),
+                    AuthAction::Read {
+                        table_name,
+                        column_name,
+                    },
+                ) if db.starts_with(SNAPSHOT_SCHEMA_PREFIX) => {
+                    if selected.contains(&table_name)
+                        && (context.accessor == Some(table_name) || column_name.is_empty())
+                    {
+                        Authorization::Allow
+                    } else {
+                        Authorization::Deny
+                    }
+                }
+                _ => Authorization::Allow,
+            }
+        }))?;
+    }
+    conn.pragma_update(None, "query_only", true)?;
+    Ok(conn)
 }
 
 #[cfg(test)]
@@ -223,7 +281,7 @@ mod tests {
             .unwrap();
             let mut engine =
                 UnifiedEngine::new_with_codex_data_dir(claude, dir.path().into(), codex).unwrap();
-            let path = dir.path().join(format!("{machine}.sqlite"));
+            let path = dir.path().join(format!("{machine} #history.sqlite"));
             export(&mut engine, machine, &path).unwrap();
             paths.push(path);
         }
@@ -239,9 +297,39 @@ mod tests {
                 serde_json::json!({"_machine":"beta","display":"second prompt"})
             ]
         );
+        let connection = query_connection(&paths, "SELECT * FROM history LIMIT 1").unwrap();
+        let relation_type: String = connection
+            .query_row(
+                "SELECT type FROM temp.sqlite_schema WHERE name = 'history'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(relation_type, "view");
+        assert_eq!(
+            query(&paths, "SELECT count(*) AS n FROM history").unwrap(),
+            vec![serde_json::json!({"n": 2})]
+        );
+        let attach_limit = connection.limit(Limit::SQLITE_LIMIT_ATTACHED).unwrap() as usize;
+        let many = vec![paths[0].clone(); attach_limit + 1];
+        assert_eq!(
+            query(&many, "SELECT count(*) AS n FROM history").unwrap(),
+            vec![serde_json::json!({"n": attach_limit + 1})]
+        );
+        assert_eq!(
+            query(
+                &paths,
+                "SELECT _rowid_ AS id FROM main.history ORDER BY _rowid_"
+            )
+            .unwrap(),
+            vec![serde_json::json!({"id": 1}), serde_json::json!({"id": 2})]
+        );
         assert!(query(&paths, "DELETE FROM history").is_err());
         assert!(query(&paths, "WITH x AS (SELECT 1) DELETE FROM history").is_err());
         let db = Connection::open(&paths[1]).unwrap();
+        db.execute_batch("CREATE TABLE private_snapshot_metadata (internal TEXT)")
+            .unwrap();
+        assert!(query(&paths, "SELECT * FROM private_snapshot_metadata").is_err());
         db.execute_batch("ALTER TABLE history RENAME COLUMN display TO changed_display")
             .unwrap();
         drop(db);

@@ -1157,6 +1157,7 @@ dependencies = [
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+ "url",
  "vcsql",
  "walkdir",
  "zstd 0.13.3",
