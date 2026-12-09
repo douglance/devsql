@@ -373,7 +373,8 @@ fn normalized_argv(args: impl Iterator<Item = String>) -> Vec<String> {
     out
 }
 
-#[tokio::main]
+// Code Mode owns its execution thread, and queries offload blocking I/O.
+#[tokio::main(flavor = "current_thread")]
 async fn main() {
     let cli = build_cli();
     let result = if code_mode_requested() {
