@@ -70,39 +70,22 @@ pub struct MacosLogConfig {
 }
 
 #[derive(Clone, Default)]
-pub struct MacosLogStats(Arc<Mutex<ScanStats>>);
-
-#[derive(Default)]
-struct ScanStats {
-    rows: usize,
-    truncated_reason: Option<String>,
-}
+pub struct MacosLogStats(Arc<Mutex<Option<(usize, String)>>>);
 
 impl MacosLogStats {
     pub fn truncation(&self) -> Option<(usize, String)> {
-        let stats = self.0.lock().ok()?;
-        stats
-            .truncated_reason
-            .as_ref()
-            .map(|reason| (stats.rows, reason.clone()))
+        self.0.lock().ok()?.clone()
     }
 
     fn reset(&self) {
         if let Ok(mut stats) = self.0.lock() {
-            *stats = ScanStats::default();
-        }
-    }
-
-    fn record_row(&self, rows: usize) {
-        if let Ok(mut stats) = self.0.lock() {
-            stats.rows = rows;
+            *stats = None;
         }
     }
 
     fn truncate(&self, rows: usize, reason: impl Into<String>) {
         if let Ok(mut stats) = self.0.lock() {
-            stats.rows = rows;
-            stats.truncated_reason = Some(reason.into());
+            *stats = Some((rows, reason.into()));
         }
     }
 }
@@ -474,7 +457,6 @@ impl MacosLogsCursor<'_> {
                     };
                     self.row_id += 1;
                     self.emitted_rows += 1;
-                    self.stats.record_row(self.emitted_rows);
                     self.current = Some(row);
                     self.eof = false;
                     break;
@@ -761,7 +743,7 @@ fn integer_arg(args: &Values<'_>, idx: usize) -> Result<i64> {
 }
 
 enum StreamEvent {
-    Line(String),
+    Lines(Vec<String>),
     StdoutDone,
 }
 
@@ -773,6 +755,7 @@ enum StreamRead {
 
 struct LogStream {
     receiver: Option<Receiver<StreamEvent>>,
+    lines: std::vec::IntoIter<String>,
     child: Child,
     stdout_thread: Option<JoinHandle<()>>,
     stderr_thread: Option<JoinHandle<()>>,
@@ -854,13 +837,14 @@ impl LogStream {
             .stderr
             .take()
             .ok_or_else(|| Error::ModuleError("failed to capture macOS log stderr".to_string()))?;
-        let (sender, receiver) = sync_channel(128);
+        let (sender, receiver) = sync_channel(8);
         let stdout_thread = Some(spawn_stdout_reader(stdout, sender));
         let stderr_buf = Arc::new(Mutex::new(String::new()));
         let stderr_thread = Some(spawn_stderr_reader(stderr, Arc::clone(&stderr_buf)));
 
         Ok(Self {
             receiver: Some(receiver),
+            lines: Default::default(),
             child,
             stdout_thread,
             stderr_thread,
@@ -874,12 +858,20 @@ impl LogStream {
             self.kill_and_wait();
             return Ok(StreamRead::TimedOut);
         }
+        if let Some(line) = self.lines.next() {
+            return Ok(StreamRead::Line(line));
+        }
         let timeout = deadline.saturating_duration_since(now);
         let Some(receiver) = self.receiver.as_ref() else {
             return Ok(StreamRead::Done);
         };
         match receiver.recv_timeout(timeout) {
-            Ok(StreamEvent::Line(line)) => Ok(StreamRead::Line(line)),
+            Ok(StreamEvent::Lines(lines)) => {
+                self.lines = lines.into_iter();
+                Ok(StreamRead::Line(
+                    self.lines.next().expect("stdout batch is nonempty"),
+                ))
+            }
             Ok(StreamEvent::StdoutDone) => {
                 let status = self.wait_child();
                 self.join_threads();
@@ -936,12 +928,54 @@ fn spawn_stdout_reader(
     sender: SyncSender<StreamEvent>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
-        use std::io::BufRead;
-        let reader = std::io::BufReader::new(stdout);
-        for line in reader.lines() {
-            let Ok(line) = line else { break };
-            if sender.send(StreamEvent::Line(line)).is_err() {
+        use std::io::{BufRead, BufReader, ErrorKind};
+
+        let mut reader = BufReader::new(stdout);
+        let mut partial = Vec::new();
+        loop {
+            let buffer = match reader.fill_buf() {
+                Ok(buffer) => buffer,
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            if buffer.is_empty() {
+                if !partial.is_empty() {
+                    if let Ok(line) = String::from_utf8(partial) {
+                        let _ = sender.send(StreamEvent::Lines(vec![line]));
+                    }
+                }
+                break;
+            }
+
+            let mut lines = Vec::new();
+            let mut invalid_utf8 = false;
+            for segment in buffer.split_inclusive(|&byte| byte == b'\n') {
+                let Some(line) = segment.strip_suffix(b"\n") else {
+                    partial.extend_from_slice(segment);
+                    break;
+                };
+                let mut bytes = std::mem::take(&mut partial);
+                bytes.extend_from_slice(line);
+                if bytes.last() == Some(&b'\r') {
+                    bytes.pop();
+                }
+                match String::from_utf8(bytes) {
+                    Ok(line) => lines.push(line),
+                    Err(_) => {
+                        invalid_utf8 = true;
+                        break;
+                    }
+                }
+            }
+            let consumed = buffer.len();
+            reader.consume(consumed);
+
+            // Publish available rows before the next read can block on stdout.
+            if !lines.is_empty() && sender.send(StreamEvent::Lines(lines)).is_err() {
                 return;
+            }
+            if invalid_utf8 {
+                break;
             }
         }
         let _ = sender.send(StreamEvent::StdoutDone);

@@ -209,6 +209,54 @@ fn macos_logs_timeout_returns_partial_rows_with_a_warning() {
 
 #[cfg(unix)]
 #[test]
+fn macos_logs_preserves_rows_across_pipe_reads() {
+    let temp = TempDir::new().expect("temp");
+    let fixture = temp.path().join("rows.ndjson");
+    let row = |message: &str| {
+        serde_json::json!({
+            "timestamp": "2026-08-07 10:00:00.000000-0400",
+            "eventType": "logEvent",
+            "eventMessage": message,
+        })
+        .to_string()
+    };
+    let first = row("first");
+    let large = "界".repeat(7_000);
+    let middle = row(&large);
+    let last = row("last");
+    fs::write(&fixture, format!("{first}\r\n{middle}\n{last}")).expect("fixture");
+    let log_bin = temp.path().join("mock-log");
+    fs::write(&log_bin, "#!/bin/sh\nexec /bin/cat \"$MOCK_LOG_ROWS\"\n").expect("mock log");
+    let mut permissions = fs::metadata(&log_bin).expect("metadata").permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&log_bin, permissions).expect("chmod");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_devsql"))
+        .env("DEVSQL_MACOS_LOG_BIN", &log_bin)
+        .env("MOCK_LOG_ROWS", &fixture)
+        .args([
+            "SELECT message, raw_json FROM macos_logs ORDER BY source_order",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let rows = parse_json(&output);
+    assert_eq!(
+        rows,
+        serde_json::json!([
+            { "message": "first", "raw_json": first },
+            { "message": large, "raw_json": middle },
+            { "message": "last", "raw_json": last },
+        ])
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn macos_logs_row_cap_returns_partial_rows_with_a_warning() {
     let temp = TempDir::new().expect("temp");
     let body = concat!(
