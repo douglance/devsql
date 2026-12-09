@@ -16,7 +16,7 @@ ccql = { path = "../ccql", version = "0.8.5" }
 vcsql = { path = "../vcsql", version = "0.8.5" }
 
 # SQL engine - SQLite for unified queries
-rusqlite.workspace = true
+rusqlite = { workspace = true, features = ["hooks", "limits"] }
 
 # Git access
 git2.workspace = true
@@ -48,6 +48,7 @@ tokio.workspace = true
 
 # Utilities
 dirs = "5.0"
+url = "2.5"
 walkdir.workspace = true
 zstd.workspace = true
 ignore.workspace = true
