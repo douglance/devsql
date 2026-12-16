@@ -146,7 +146,10 @@ fn exposes_code_mode_and_executes_a_devsql_query() {
         json!({"jsonrpc": "2.0", "id": 106, "method": "tools/call", "params": {"name": "codemode_search", "arguments": {"query": "shared"}}}),
     );
     let shared = response(&receiver, 106);
-    assert!(shared.to_string().contains("devsql.shared_query"), "{shared}");
+    assert!(
+        shared.to_string().contains("devsql.shared_query"),
+        "{shared}"
+    );
 
     send(
         &mut stdin,
@@ -156,7 +159,7 @@ fn exposes_code_mode_and_executes_a_devsql_query() {
             "method": "tools/call",
             "params": {
                 "name": "codemode_execute",
-                "arguments": {"code": "(async () => { const result = await devsql.query({ query: 'SELECT 1 AS value' }); const evidence = await devsql.session_search({ terms: 'quartzchoice' }); return { result, evidence }; })()"}
+                "arguments": {"code": "(async () => { const result = await devsql.query({ query: 'SELECT 1 AS value' }); const evidence = await devsql.session_search({ terms: 'quartzchoice' }); const live = await devsql.timeline({ repo: '/', serve: true, port: 0 }).then(() => 'served', (error) => String(error && error.message || error)); return { result, evidence, live }; })()"}
             }
         }),
     );
@@ -196,6 +199,10 @@ fn exposes_code_mode_and_executes_a_devsql_query() {
     );
     let rendered = executed.to_string();
     assert!(rendered.contains("mcp-choice"), "{executed}");
+    assert!(
+        rendered.contains("The live page runs only from the command line"),
+        "{executed}"
+    );
 
     send(
         &mut stdin,

@@ -17,7 +17,9 @@ The plugin auto-installs the `devsql` binary via Homebrew on first session start
 
 ### Code Mode
 
-Connect `devsql --mcp` as an stdio MCP server. Agents use the five `codemode_*` lifecycle tools to discover and compose typed `devsql.*` methods. Read-only data queries run automatically and observe existing records.
+Connect `devsql --mcp` as an stdio MCP server. Agents use the five `codemode_*` lifecycle tools to discover and compose typed `devsql.*` methods. Data queries observe existing records; Grok status and search refresh a local index, while export, sync, and gateway backfill change local or shared data.
+
+For tool roles, side effects, and reusable compositions, see the [tool and workflow catalog](skills/devsql-querying/references/workflows.md). It covers prior work, code inspection, change review, history analysis, shared snapshots, and Grok searches.
 
 ### Slash Command
 
@@ -34,6 +36,7 @@ devsql context src/engine.rs     # File metadata + symbols
 devsql history src/engine.rs     # Git history for a file
 devsql diff main~5 HEAD          # Compare refs (file + symbol level)
 devsql impact src/lib.rs         # Exports and dependents
+devsql timeline --since 7d       # Commits, new files, and agent writes by area
 ```
 
 ### Natural Language
