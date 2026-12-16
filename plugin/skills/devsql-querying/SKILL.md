@@ -13,6 +13,12 @@ Prefer the connected DevSQL Code Mode server. Use `codemode_search` to discover 
 
 Use the direct commands below only when Code Mode is unavailable or when writing a shell script.
 
+## Compose reusable workflows
+
+Start with the [tool and workflow catalog](references/workflows.md): use a tool for one defined operation and a workflow for a goal that combines operations and judgment. The catalog lists every DevSQL method, its role and side effects, and the available recipes. Discover the current method signatures, fill in the repository, terms, files, time bounds, and source scope, and combine independent reads in one Code Mode execution. Follow dependent reads only after inspecting their inputs. Preserve per-step errors, provenance, and truncation notes; verify important conclusions against the current source.
+
+When a useful sequence recurs, compile it into a reusable, parameterized workflow in the catalog: give its trigger, inputs, ordered methods, output, and limitations. Validate it against real data before promoting it; keep private history and machine-specific values out of the recipe. A same-session co-occurrence is a candidate, not proof that the steps ran in sequence or succeeded. Promote a workflow to a new tool only when repeated validation shows a stable operation and its inputs, results, errors, and side effects are specified; do not create a tool for every recipe.
+
 ## When to Use
 
 - User asks "How many Claude sessions did I have this week?"
@@ -46,6 +52,7 @@ For structured queries, prefer these subcommands (they return JSON):
 | `devsql history <file>` | Showing Git commit history for a specific file with diff stats. |
 | `devsql diff <base> <head>` | Comparing two Git refs with file-level and symbol-level change analysis. |
 | `devsql impact <file>` | Analyzing a file's exports and finding potential dependents via imports. |
+| `devsql timeline` | Showing recent commits, new files, and Claude file writes by area. Supports `--since`, `--assets`, and `--after` (pass the last cursor to poll). `--serve` opens a live page; CLI only. |
 | `devsql grok search "<terms>"` | Searching Grok Bot conversations. Supports `--bot` and `--limit`. |
 | `devsql grok status` | Checking Grok Bot index coverage and ingest errors. |
 | `devsql grok sync` | Refreshing local replicas, and optionally backfilling full history from the gateway. |

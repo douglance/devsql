@@ -287,7 +287,7 @@ fn query_examples() -> Vec<Example> {
 }
 
 fn query_hint() -> &'static str {
-    "PRIMARY AGENT INTERFACE:\n  devsql --mcp                 # five-tool Code Mode server\n  codemode_search              # discover devsql.* methods\n  codemode_execute             # run JavaScript across one or more methods\n  codemode_execution           # inspect a durable execution\n  codemode_decide / cancel     # execution decisions or cancellation\n\n  The direct CLI below is the human and scripting fallback.\n\nTABLES:\n  Claude Code:  history (prompts), transcripts (conversations), sessions (per-session stats), todos\n  Codex CLI:    jhistory / codex_history, codex_threads, codex_messages, codex_events,\n                codex_tool_executions / codex_tool_calls, codex_compactions, codex_ingest_errors\n  Grok Bots:    grok_bots, grok_entries, grok_messages, grok_ingest_errors (global; see devsql grok)\n  Git:          commits, diffs, diff_files, branches\n  Shell:        shell_history (Atuin, zsh, bash), command_events (shell + agent commands)\n  macOS:        macos_logs (bounded live or .logarchive stream with provenance)\n\n  devsql schema [table]        # every table, or one table's real columns\n\nGROK BOTS (explicit search target, never in recall/gather):\n  devsql grok status | search <terms> | sync\n\nTELL YOUR AI AGENT:\n  \"Use DevSQL Code Mode to find my most effective prompts from the past month\"\n  \"Use DevSQL Code Mode to inspect my recent commands and commits\"\n\nLearn more: https://github.com/douglance/devsql"
+    "PRIMARY AGENT INTERFACE:\n  devsql --mcp                 # five-tool Code Mode server\n  codemode_search              # discover devsql.* methods\n  codemode_execute             # run JavaScript across one or more methods\n  codemode_execution           # inspect a durable execution\n  codemode_decide / cancel     # execution decisions or cancellation\n\n  The direct CLI below is the human and scripting fallback.\n\nWORKFLOWS:\n  Compose reusable recipes: recall or gather then query; search then context and history; diff then context and impact; schema then query. Discover signatures, bound reads, preserve partial errors and provenance, and verify current state. Keep private records out of saved recipes.\n\nTABLES:\n  Claude Code:  history (prompts), transcripts (conversations), sessions (per-session stats), todos\n  Codex CLI:    jhistory / codex_history, codex_threads, codex_messages, codex_events,\n                codex_tool_executions / codex_tool_calls, codex_compactions, codex_ingest_errors\n  Grok Bots:    grok_bots, grok_entries, grok_messages, grok_ingest_errors (global; see devsql grok)\n  Git:          commits, diffs, diff_files, branches\n  Shell:        shell_history (Atuin, zsh, bash), command_events (shell + agent commands)\n  macOS:        macos_logs (bounded live or .logarchive stream with provenance)\n\n  devsql schema [table]        # every table, or one table's real columns\n\nGROK BOTS (explicit search target, never in recall/gather):\n  devsql grok status | search <terms> | sync\n\nTELL YOUR AI AGENT:\n  \"Use DevSQL Code Mode to find my most effective prompts from the past month\"\n  \"Use DevSQL Code Mode to inspect my recent commands and commits\"\n\nLearn more: https://github.com/douglance/devsql"
 }
 
 // ---------------------------------------------------------------------------
@@ -325,6 +325,7 @@ fn build_cli() -> Cli {
         .command("impact", devsql::tools::impact::build())
         .command("recall", devsql::tools::recall::build())
         .command("gather", devsql::tools::gather::build())
+        .command("timeline", devsql::tools::timeline::build())
         .group(devsql::tools::grok::build_group())
         .group(devsql::tools::shared::build_group())
 }
@@ -339,7 +340,7 @@ async fn serve_code_mode(cli: &Cli) -> Result<(), String> {
         MulticastConnector::new(cli.tool_catalog())
             .with_name("devsql")
             .with_instructions(
-                "Use devsql.query to inspect existing records across sources; use devsql.session_search for full Codex history with exact record addresses; use devsql.gather when prior work and repository context should be loaded together. Devsql observes history and does not manage tasks.",
+                "Compose reusable, read-only workflows from devsql methods: gather or recall then query for prior work; session_search for full Codex history with exact record addresses; search then context and history for code; diff then context and impact for change review; schema then query for analysis; shared_query for machine-labeled snapshots; and grok_status then grok_search for Grok history. Discover signatures with codemode_search, use explicit repo and bounds, parallelize independent reads, preserve source provenance and partial errors, and verify findings against current sources. Record a reusable workflow only after repeated use and validation, without copying private history. DevSQL observes history and does not manage tasks.",
             ),
     );
     let service = LocalCodeModeService::spawn(move || {

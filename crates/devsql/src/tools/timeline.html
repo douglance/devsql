@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>devsql timeline</title>
+<style>
+  :root {
+    --bg: #101214; --panel: #171a1d; --line: #262b30; --text: #e6e8ea; --muted: #8b939b;
+    --accent: #f2b84b; --new: #f2b84b; --err: #ff7b72;
+    font: 13px/1.45 ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); height: 100vh; display: grid;
+         grid-template-rows: auto auto 1fr; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  h1 .repo { color: var(--muted); font-weight: 400; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; margin-left: 8px; }
+  .spacer { flex: 1; }
+  .windows { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .windows button { background: none; color: var(--muted); border: 0; padding: 5px 11px; font: inherit; cursor: pointer; }
+  .windows button + button { border-left: 1px solid var(--line); }
+  .windows button[aria-pressed="true"] { background: #23282d; color: var(--text); }
+  button:focus-visible, .ev:focus-visible, .feed li:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .live { display: flex; align-items: center; gap: 7px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #3fb950; }
+  .live.paused .dot { background: var(--muted); }
+  .live.err .dot { background: var(--err); }
+  .live button { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+  .stats { display: flex; gap: 22px; padding: 10px 20px; border-bottom: 1px solid var(--line); color: var(--muted); flex-wrap: wrap; }
+  .stats b { color: var(--text); font-size: 18px; font-weight: 600; margin-right: 6px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 14px; align-items: center; margin-left: auto; }
+  .legend svg { vertical-align: -2px; margin-right: 4px; }
+  main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+  #chart { position: relative; overflow: auto; min-height: 0; }
+  #chart svg { display: block; }
+  .lane-label { fill: var(--text); font-size: 12px; }
+  .lane-count { fill: var(--muted); font-size: 11px; }
+  .axis text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .grid { stroke: var(--line); }
+  .ev { cursor: pointer; }
+  .ev.sel { stroke: #fff; stroke-width: 2; }
+  .now-line { stroke: var(--accent); stroke-dasharray: 3 3; }
+  @keyframes arrive { from { r: 14; opacity: .25; } }
+  .fresh { animation: arrive .9s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .fresh { animation: none; } }
+  aside { border-left: 1px solid var(--line); display: grid; grid-template-rows: auto 1fr; min-height: 0; background: var(--panel); }
+  #detail { padding: 14px 16px; border-bottom: 1px solid var(--line); max-height: 45vh; overflow: auto; }
+  #detail h2 { font-size: 13px; margin: 0 0 4px; font-weight: 600; word-break: break-word; }
+  #detail .meta { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  #detail ul { list-style: none; margin: 0; padding: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; }
+  #detail li { padding: 1px 0; word-break: break-all; }
+  .st { display: inline-block; width: 14px; color: var(--muted); }
+  .st.added, .st.written { color: #3fb950; } .st.deleted { color: var(--err); }
+  .feed { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 0; }
+  .feed-head { padding: 10px 16px 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .feed li { display: grid; grid-template-columns: 62px 10px 1fr; gap: 8px; padding: 6px 16px; border-bottom: 1px solid #1e2226; cursor: pointer; align-items: baseline; }
+  .feed li:hover { background: #1d2125; }
+  .feed .t { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; }
+  .feed .sw { width: 8px; height: 8px; border-radius: 2px; align-self: center; }
+  .feed .ti { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .feed .ln { color: var(--muted); font-size: 11px; margin-right: 6px; }
+  .feed li.new { box-shadow: inset 3px 0 0 var(--new); }
+  .state { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--muted); gap: 6px; padding: 24px; }
+  .state strong { color: var(--text); font-size: 14px; }
+  .state.err strong { color: var(--err); }
+  .tip { position: fixed; pointer-events: none; background: #000d; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; max-width: 360px; font-size: 12px; display: none; z-index: 3; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; grid-template-rows: 1fr 40vh; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+    .legend { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Timeline<span class="repo" id="repo">…</span></h1>
+  <div class="spacer"></div>
+  <div class="windows" role="group" aria-label="Time window" id="windows">
+    <button data-w="1h">1h</button><button data-w="6h">6h</button><button data-w="24h">24h</button><button data-w="3d">3d</button><button data-w="7d">7d</button>
+  </div>
+  <div class="live" id="live" aria-live="polite"><span class="dot"></span><span id="liveText">connecting</span><button id="pause" aria-pressed="false">Pause</button></div>
+</header>
+<div class="stats" id="stats">
+  <span><b id="sCommits">–</b>commits</span>
+  <span><b id="sAssets">–</b>new files</span>
+  <span><b id="sAgents">–</b>agent writes</span>
+  <span><b id="sLanes">–</b>lanes</span>
+  <span id="partial" role="status"></span>
+  <span class="legend" aria-hidden="true">
+    <span><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="#8b939b"/></svg>commit</span>
+    <span><svg width="10" height="10"><rect x="1.5" y="1.5" width="7" height="7" transform="rotate(45 5 5)" fill="none" stroke="#8b939b" stroke-width="1.5"/></svg>new file</span>
+    <span><svg width="10" height="10"><rect x="4" y="0" width="2" height="10" fill="#8b939b"/></svg>agent write</span>
+  </span>
+</div>
+<main>
+  <div id="chart" tabindex="-1"><div class="state" id="state"><strong>Loading timeline…</strong><span>Reading git history and agent writes.</span></div></div>
+  <aside>
+    <div id="detail"><div class="meta">Select an event to see its files.</div></div>
+    <div style="display:grid;grid-template-rows:auto 1fr;min-height:0">
+      <div class="feed-head">Latest</div>
+      <ul class="feed" id="feed" aria-label="Latest events"></ul>
+    </div>
+  </aside>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const PALETTE = ["#f2b84b","#58a6ff","#3fb950","#ff7b72","#d2a8ff","#56d4dd","#ffa657","#e3b341","#7ee787","#ff9bce","#a5d6ff","#c9d1d9"];
+const params = new URLSearchParams(location.search);
+let win = params.get("since") || "{{since}}";
+let windowLength = 864e5;     // from the server's answer
+let run = 0;                  // a newer window makes older answers stale
+let events = new Map();       // id -> event
+let cursor = null, paused = false, selected = null, fresh = new Set(), lastOk = null, polling = false;
+const laneColor = new Map();
+const $ = id => document.getElementById(id);
+const fmtT = d => d.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+const fmtD = d => d.toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const NO_SELECTION = $("detail").innerHTML;
+const KIND = {commit: "Commit", asset: "New file", agent_write: "Agent wrote", agent_edit: "Agent edited"};
+
+function colorFor(lane) {
+  if (lane === "agents") return "#c9d1d9";
+  if (!laneColor.has(lane)) laneColor.set(lane, PALETTE[laneColor.size % (PALETTE.length - 1)]);
+  return laneColor.get(lane);
+}
+
+async function load(reset, whole) {
+  if (polling && !reset) return;
+  polling = true;
+  const mine = reset ? ++run : run;
+  try {
+    const q = new URLSearchParams({since: win}), forward = !reset && !whole && cursor;
+    if (forward) q.set("after", cursor);
+    const res = await fetch("/events?" + q);
+    const body = await res.json();
+    if (mine !== run) return;
+    if (!body.ok) throw new Error(body.message || body.code);
+    const data = body.data;
+    windowLength = Date.now() - Date.parse(data.since);
+    if (reset) { events.clear(); fresh.clear(); }
+    $("repo").textContent = data.repo;
+    document.title = "Timeline · " + data.repo.split("/").pop();
+    for (const e of data.events) {
+      if (!events.has(e.id)) { if (!reset) fresh.add(e.id); events.set(e.id, e); }
+    }
+    // A whole-window answer may skip ahead of events still being paged in.
+    if (!whole && data.cursor) cursor = data.cursor;
+    if (!forward) $("partial").textContent = data.truncated ? "Only the newest " + data.total + " events in this window are loaded" : "";
+    lastOk = new Date();
+    $("live").classList.remove("err");
+    render();
+  } catch (err) {
+    if (mine !== run) return;
+    $("live").classList.add("err");
+    $("liveText").textContent = "error: " + err.message;
+    if (!events.size) showState("err", "Could not load the timeline", err.message);
+  } finally { if (mine === run) polling = false; }
+}
+
+function showState(kind, title, text) {
+  $("chart").innerHTML = '<div class="state ' + kind + '"><strong>' + esc(title) + '</strong><span>' + esc(text) + '</span></div>';
+}
+
+function render() {
+  const now = Date.now(), start = now - windowLength;
+  for (const [id, e] of events) if (Date.parse(e.ts) < start) events.delete(id);
+  const list = [...events.values()].sort((a, b) => a.ts < b.ts ? -1 : 1);
+  const n = k => list.filter(e => e.kind === k).length;
+  $("sCommits").textContent = n("commit");
+  $("sAssets").textContent = n("asset");
+  $("sAgents").textContent = n("agent_write") + n("agent_edit");
+  const counts = new Map();
+  for (const e of list) counts.set(e.lane, (counts.get(e.lane) || 0) + 1);
+  const lanes = [...counts.entries()].sort((a, b) => (a[0] === "agents") - (b[0] === "agents") || b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  $("sLanes").textContent = lanes.length;
+  renderFeed(list);
+  if (!list.length) { showState("", "Nothing changed in this window", "New commits and agent writes appear here as they happen. Pick a wider window to see earlier work."); return; }
+
+  const chart = $("chart"), LABEL = 132, ROW = 34, TOP = 30, PAD = 18;
+  const W = Math.max(chart.clientWidth, 520), H = TOP + lanes.length * ROW + 10;
+  const x = t => LABEL + (t - start) / (now - start) * (W - LABEL - PAD);
+  const rowY = new Map(lanes.map(([l], i) => [l, TOP + i * ROW + ROW / 2]));
+  let s = '<svg width="' + W + '" height="' + H + '" role="img" aria-label="Events by lane over time">';
+  // time axis
+  const span = now - start, steps = [6e4*15, 36e5, 36e5*3, 36e5*6, 864e5, 864e5*2];
+  const step = steps.find(st => span / st <= 10) || 864e5 * 7;
+  s += '<g class="axis">';
+  for (let t = Math.ceil(start / step) * step; t <= now; t += step) {
+    const d = new Date(t), X = x(t);
+    if (X > W - 34 || X < LABEL + 20) continue; // keep labels inside the chart
+    s += '<line class="grid" x1="' + X + '" x2="' + X + '" y1="' + (TOP - 8) + '" y2="' + H + '"/>';
+    s += '<text x="' + X + '" y="' + (TOP - 13) + '" text-anchor="middle">' + (step >= 864e5 || (d.getHours() === 0 && d.getMinutes() === 0) ? d.toLocaleDateString([], {month:"short", day:"numeric"}) : fmtT(d)) + '</text>';
+  }
+  s += '</g>';
+  lanes.forEach(([lane, c], i) => {
+    const y = rowY.get(lane);
+    if (i % 2 === 0) s += '<rect x="0" y="' + (y - ROW/2) + '" width="' + W + '" height="' + ROW + '" fill="#14171a"/>';
+    s += '<rect x="12" y="' + (y - 5) + '" width="8" height="8" rx="2" fill="' + colorFor(lane) + '"/>';
+    s += '<text class="lane-label" x="26" y="' + (y + 3) + '">' + esc(lane.length > 13 ? lane.slice(0, 12) + "…" : lane) + '</text>';
+    s += '<text class="lane-count" x="' + (LABEL - 10) + '" y="' + (y + 3) + '" text-anchor="end">' + c + '</text>';
+  });
+  s += '<line class="now-line" x1="' + x(now) + '" x2="' + x(now) + '" y1="' + (TOP - 8) + '" y2="' + H + '"/>';
+  for (const e of list) {
+    const X = x(Date.parse(e.ts)), y = rowY.get(e.lane), col = colorFor(e.lane);
+    const cls = 'ev' + (fresh.has(e.id) ? ' fresh' : '') + (selected === e.id ? ' sel' : '');
+    const a = ' data-id="' + esc(e.id) + '" class="' + cls + '"';
+    if (e.kind === "commit") {
+      const r = Math.min(9, 3 + Math.sqrt(e.files.length));
+      s += '<circle' + a + ' cx="' + X + '" cy="' + y + '" r="' + r + '" fill="' + col + '" fill-opacity=".8"/>';
+    } else if (e.kind === "asset") {
+      s += '<rect' + a + ' x="' + (X - 3.5) + '" y="' + (y - 14.5) + '" width="7" height="7" transform="rotate(45 ' + X + ' ' + (y - 11) + ')" fill="#101214" stroke="' + col + '" stroke-width="1.5"/>';
+    } else {
+      s += '<rect' + a + ' x="' + (X - 1) + '" y="' + (y - 9) + '" width="2" height="18" fill="' + col + '" fill-opacity=".75"/>';
+    }
+  }
+  s += '</svg>';
+  chart.innerHTML = s;
+}
+
+function renderFeed(list) {
+  const recent = list.filter(e => e.kind !== "asset" || true).slice(-80).reverse();
+  $("feed").innerHTML = recent.map(e =>
+    '<li tabindex="0" data-id="' + esc(e.id) + '" class="' + (fresh.has(e.id) ? "new" : "") + '">' +
+    '<span class="t">' + fmtT(new Date(e.ts)) + '</span>' +
+    '<span class="sw" style="background:' + colorFor(e.lane) + '"></span>' +
+    '<span class="ti"><span class="ln">' + esc(KIND[e.kind] || e.kind) + '</span>' + esc(e.title) + '</span></li>').join("");
+}
+
+function select(id) {
+  const e = events.get(id); if (!e) return;
+  selected = id;
+  const files = e.files.slice(0, 200).map(f => '<li><span class="st ' + f.status + '">' + {added:"A",deleted:"D",renamed:"R",modified:"M",written:"W"}[f.status] + '</span>' + esc(f.path) + '</li>').join("");
+  const ref = e.id.startsWith("commit:") ? e.id.slice(7) : (e.kind.startsWith("agent") ? "session " + e.actor : e.id.split(":")[1]);
+  $("detail").innerHTML = '<h2>' + esc(e.title) + '</h2><div class="meta">' + esc(KIND[e.kind]) + ' · ' + esc(e.lane) + ' · ' + fmtD(new Date(e.ts)) + ' · ' + esc(ref) + (e.actor && !e.kind.startsWith("agent") ? ' · ' + esc(e.actor) : '') + '</div>' +
+    '<ul>' + files + (e.files.length > 200 ? '<li>… ' + (e.files.length - 200) + ' more</li>' : '') + '</ul>';
+  render();
+}
+
+document.addEventListener("click", ev => { const t = ev.target.closest("[data-id]"); if (t) select(t.dataset.id); });
+document.addEventListener("keydown", ev => { if (ev.key === "Enter") { const t = ev.target.closest("[data-id]"); if (t) select(t.dataset.id); } });
+const tip = $("tip");
+$("chart").addEventListener("mousemove", ev => {
+  const t = ev.target.closest("[data-id]"), e = t && events.get(t.dataset.id);
+  if (!e) { tip.style.display = "none"; return; }
+  tip.innerHTML = '<div style="color:#8b939b">' + fmtD(new Date(e.ts)) + ' · ' + esc(KIND[e.kind]) + '</div>' + esc(e.title);
+  tip.style.display = "block";
+  tip.style.left = Math.min(ev.clientX + 14, innerWidth - 370) + "px"; tip.style.top = (ev.clientY + 14) + "px";
+});
+$("chart").addEventListener("mouseleave", () => tip.style.display = "none");
+
+for (const b of document.querySelectorAll("#windows button")) {
+  b.setAttribute("aria-pressed", b.dataset.w === win);
+  b.onclick = () => {
+    win = b.dataset.w; cursor = null; selected = null;
+    for (const o of document.querySelectorAll("#windows button")) o.setAttribute("aria-pressed", o === b);
+    history.replaceState(null, "", "?since=" + win);
+    $("chart").innerHTML = ''; showState("", "Loading timeline…", "Reading git history and agent writes.");
+    // Clear the old window now, so nothing of it stays if this load fails.
+    events.clear(); fresh.clear(); renderFeed([]);
+    for (const id of ["sCommits", "sAssets", "sAgents", "sLanes"]) $(id).textContent = "–";
+    $("partial").textContent = ""; $("detail").innerHTML = NO_SELECTION;
+    load(true);
+  };
+}
+$("pause").onclick = () => {
+  paused = !paused;
+  $("pause").textContent = paused ? "Resume" : "Pause";
+  $("pause").setAttribute("aria-pressed", paused);
+  $("live").classList.toggle("paused", paused);
+  tick();
+};
+function tick() {
+  if (paused) { $("liveText").textContent = "paused"; return; }
+  if (!$("live").classList.contains("err") && lastOk) {
+    const s = Math.round((Date.now() - lastOk) / 1000);
+    $("liveText").textContent = "live · updated " + (s < 2 ? "just now" : s + "s ago");
+  }
+}
+let polls = 0;
+// Every twelfth poll rereads the whole window: merged commits keep their older times.
+setInterval(() => { if (!paused) load(false, ++polls % 12 === 0); }, 5000);
+setInterval(() => { tick(); }, 1000);
+setInterval(() => { if (!paused && events.size) render(); }, 60000); // slide the window
+addEventListener("resize", () => events.size && render());
+load(true).then(tick);
+</script>
+</body>
+</html>

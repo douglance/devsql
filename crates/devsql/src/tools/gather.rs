@@ -997,8 +997,9 @@ pub fn build() -> CommandDef {
         },
     )
     .description(
-        "Run every context-gathering action (prior work, repo state, code search, \
-             symbols, excerpts, activity) concurrently and return one token-budgeted bundle",
+        "Gather prior work and repository context in one token-budgeted bundle. \
+         Compose workflows by following gather or recall with targeted query, search, \
+         context, history, or diff calls; preserve provenance and partial errors.",
     )
     .args::<GatherArgs>()
     .options::<GatherOptions>()

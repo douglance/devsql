@@ -14,6 +14,7 @@ pub mod schema;
 pub mod search;
 pub mod semantic_diff;
 pub mod shared;
+pub mod timeline;
 
 use std::path::PathBuf;
 
@@ -25,6 +26,7 @@ use multicast::output::CommandResult;
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Serialize};
 
+#[derive(Debug)]
 pub struct ToolError {
     pub code: &'static str,
     pub message: String,
